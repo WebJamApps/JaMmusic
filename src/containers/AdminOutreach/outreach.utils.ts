@@ -156,14 +156,18 @@ function addDaysYmd(ymd: string, days: number): string {
   return formatLocalYmd(new Date(y, m - 1, d + days));
 }
 
-function resolveRefDate(...dateStrings: (string | undefined)[]): { year: number; ymd?: string } {
-  for (const s of dateStrings) {
-    if (!s) continue;
-    const d = new Date(s);
-    if (!Number.isNaN(d.getTime())) {
-      return { year: d.getFullYear(), ymd: formatLocalYmd(d) };
-    }
-  }
+function resolveRefDate(dateStr?: string): { year: number; ymd: string } | null {
+  if (!dateStr) return null;
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return null;
+  return { year: d.getFullYear(), ymd: formatLocalYmd(d) };
+}
+
+function resolveOutreachRef(reply: IpendingReply): { year: number; sentAtYmd?: string } {
+  const sentRef = resolveRefDate(reply.sentAt);
+  if (sentRef) return { year: sentRef.year, sentAtYmd: sentRef.ymd };
+  const repliedRef = resolveRefDate(reply.repliedAt);
+  if (repliedRef) return { year: repliedRef.year };
   return { year: new Date().getFullYear() };
 }
 
@@ -239,7 +243,7 @@ export function parseWeekendRange(
       explicitYear ?? fallbackYear,
       Boolean(explicitYear),
     );
-    // A year-less pitch targets a weekend on or after its reference date.
+    // A year-less pitch targets a weekend on or after its sent date.
     if (!explicitYear && refDateYmd && (!range || range.end < refDateYmd)) {
       return buildCrossMonthRange(crossMonth[1], startDay, crossMonth[3], endDay, fallbackYear + 1, false);
     }
@@ -266,8 +270,8 @@ export function resolveInitialTargetWeekend(reply: IpendingReply): IweekendRange
     return { start: toDateOnly(reply.targetWeekend.start), end: toDateOnly(reply.targetWeekend.end) };
   }
   if (!reply.targetDates) return { start: '', end: '' };
-  const { year, ymd } = resolveRefDate(reply.sentAt, reply.repliedAt);
-  return parseWeekendRange(reply.targetDates, year, ymd) ?? { start: '', end: '' };
+  const { year, sentAtYmd } = resolveOutreachRef(reply);
+  return parseWeekendRange(reply.targetDates, year, sentAtYmd) ?? { start: '', end: '' };
 }
 
 export function resolveOutreachWeekendRange(reply: IpendingReply): IweekendRange | null {
@@ -277,8 +281,8 @@ export function resolveOutreachWeekendRange(reply: IpendingReply): IweekendRange
     return isValidYmd(start) && isValidYmd(end) && start <= end ? { start, end } : null;
   }
   if (!reply.targetDates) return null;
-  const { year, ymd } = resolveRefDate(reply.sentAt, reply.repliedAt);
-  return parseWeekendRange(reply.targetDates, year, ymd);
+  const { year, sentAtYmd } = resolveOutreachRef(reply);
+  return parseWeekendRange(reply.targetDates, year, sentAtYmd);
 }
 
 export function resolveBookedRecordRange(record: IpendingReply): IweekendRange | null {
@@ -294,8 +298,8 @@ export function resolveBookedRecordRange(record: IpendingReply): IweekendRange |
 }
 
 export function resolveReportWeekendRange(report: IreportSummary): IweekendRange | null {
-  const { year, ymd } = resolveRefDate(report.updated_at);
-  return parseWeekendRange(report.weekend, year, ymd);
+  const updatedRef = resolveRefDate(report.updated_at);
+  return parseWeekendRange(report.weekend, updatedRef?.year ?? new Date().getFullYear());
 }
 
 export function getReplyTargetWeekendKey(r: IpendingReply): string {

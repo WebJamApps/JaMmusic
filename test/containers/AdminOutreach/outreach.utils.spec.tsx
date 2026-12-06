@@ -401,6 +401,19 @@ describe('Outreach utils', () => {
         sentAt: '2026-11-20T12:00:00.000Z',
       })).toEqual({ start: '2026-01-08', end: '2026-01-10' });
 
+      const repliedOnlyPast = resolveOutreachWeekendRange({
+        ...base,
+        targetDates: 'Nov 6-8',
+        repliedAt: '2026-11-20T12:00:00.000Z',
+      });
+      expect(repliedOnlyPast).toEqual({ start: '2026-11-06', end: '2026-11-08' });
+      expect(isWeekendActive(repliedOnlyPast, [], [], { today: '2026-12-06' })).toBe(false);
+      expect(resolveInitialTargetWeekend({
+        ...base,
+        targetDates: 'Nov 6-8',
+        repliedAt: '2026-11-20T12:00:00.000Z',
+      })).toEqual({ start: '2026-11-06', end: '2026-11-08' });
+
       expect(resolveBookedRecordRange({
         ...base,
         status: 'booked',
@@ -417,6 +430,11 @@ describe('Outreach utils', () => {
         updated_at: '2027-05-01T00:00:00.000Z',
       };
       expect(resolveReportWeekendRange(report)).toEqual({ start: '2027-06-04', end: '2027-06-06' });
+      expect(resolveReportWeekendRange({
+        ...report,
+        weekend: 'Nov 6-8',
+        updated_at: '2026-11-20T12:00:00.000Z',
+      })).toEqual({ start: '2026-11-06', end: '2026-11-08' });
       expect(resolveReportWeekendRange({ ...report, weekend: 'unknown' })).toBeNull();
     });
 
