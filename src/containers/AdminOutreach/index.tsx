@@ -3,7 +3,7 @@ import {
 } from 'react';
 import {
   Box, Typography, TextField, Button, Checkbox, FormControlLabel,
-  Divider, Card, CardContent, Chip, Select, MenuItem,
+  Divider, Card, CardContent, Chip, Select, MenuItem, Switch,
   FormControl, InputLabel, CircularProgress, Grid, Paper,
   InputAdornment, Accordion, AccordionSummary, AccordionDetails,
   Dialog, DialogTitle, DialogContent, DialogActions, Alert, IconButton,
@@ -22,10 +22,14 @@ import adminVenuesUtils, { type Ivenue } from 'src/containers/AdminVenues/admin-
 import outreachUtils, {
   type Icandidate, type IbatchResult, type IpitchPreview, type IpendingReply, type IreportSummary,
   type IbatchPayload, type IvenueApproval, type IVenueCustomization, type IcandidateRadius,
-  dispatchApprovedBatch, hasCompletePreviews, clampRadiusMiles, DEFAULT_RADIUS_MILES,
-  MIN_RADIUS_MILES, MAX_RADIUS_MILES,
+  type IcalendarGig, dispatchApprovedBatch, hasCompletePreviews, clampRadiusMiles,
+  DEFAULT_RADIUS_MILES, MIN_RADIUS_MILES, MAX_RADIUS_MILES, formatLocalYmd,
+  resolveInitialTargetWeekend, resolveOutreachWeekendRange, resolveReportWeekendRange,
+  getReplyTargetWeekendKey, isWeekendActive,
 } from './outreach.utils';
 import { OutreachDialog } from './OutreachDialog';
+
+export { toDateOnly, resolveInitialTargetWeekend, getReplyTargetWeekendKey } from './outreach.utils';
 
 // Touch timeline interface
 export interface Itouch {
@@ -38,72 +42,6 @@ export interface Itouch {
   bookedDate?: string;
   outreachId?: string;
   actor?: string;
-}
-
-// The backend stores targetWeekend bounds as Dates, so the API returns them as full ISO strings
-// ("2026-11-06T00:00:00.000Z"). The date pickers and the weekend filter work in YYYY-MM-DD.
-export function toDateOnly(value: string): string {
-  const match = value.match(/^\d{4}-\d{2}-\d{2}/);
-  return match ? match[0] : value;
-}
-
-export function resolveInitialTargetWeekend(reply: IpendingReply): { start: string; end: string } {
-  if (reply.targetWeekend?.start && reply.targetWeekend.end) {
-    return { start: toDateOnly(reply.targetWeekend.start), end: toDateOnly(reply.targetWeekend.end) };
-  }
-  if (!reply.targetDates) {
-    return { start: '', end: '' };
-  }
-  const isoMatches = reply.targetDates.match(/\b\d{4}-\d{2}-\d{2}\b/g);
-  if (isoMatches && isoMatches.length >= 2) {
-    return { start: isoMatches[0], end: isoMatches[1] };
-  }
-  if (isoMatches && isoMatches.length === 1) {
-    const s = new Date(`${isoMatches[0]}T00:00:00`);
-    if (!Number.isNaN(s.getTime())) {
-      s.setDate(s.getDate() + 2);
-      const year = s.getFullYear();
-      const month = String(s.getMonth() + 1).padStart(2, '0');
-      const day = String(s.getDate()).padStart(2, '0');
-      return { start: isoMatches[0], end: `${year}-${month}-${day}` };
-    }
-  }
-
-  const refYear = reply.sentAt
-    ? new Date(reply.sentAt).getFullYear()
-    : reply.repliedAt
-      ? new Date(reply.repliedAt).getFullYear()
-      : new Date().getFullYear();
-
-  const m1 = reply.targetDates.match(/([A-Za-z]+)\s+(\d{1,2})\s*[-–]\s*(\d{1,2})(?:,?\s*(\d{4}))?/);
-  if (m1) {
-    const monthName = m1[1];
-    const startDay = parseInt(m1[2], 10);
-    const endDay = parseInt(m1[3], 10);
-    const year = m1[4] ? parseInt(m1[4], 10) : refYear;
-
-    const startDate = new Date(`${monthName} ${startDay}, ${year} 00:00:00`);
-    const endDate = new Date(`${monthName} ${endDay}, ${year} 00:00:00`);
-    if (!Number.isNaN(startDate.getTime()) && !Number.isNaN(endDate.getTime())) {
-      const fmt = (d: Date) => {
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        return `${y}-${m}-${day}`;
-      };
-      return { start: fmt(startDate), end: fmt(endDate) };
-    }
-  }
-
-  return { start: '', end: '' };
-}
-
-export function getReplyTargetWeekendKey(r: IpendingReply): string {
-  if (r.targetDates) return r.targetDates;
-  if (r.targetWeekend?.start && r.targetWeekend.end) {
-    return `${toDateOnly(r.targetWeekend.start)} to ${toDateOnly(r.targetWeekend.end)}`;
-  }
-  return '';
 }
 
 function deriveSeason(dateStr: string): string {
@@ -181,6 +119,7 @@ export function AdminOutreach() {
 
   // Awaiting reply weekend filter and pagination state
   const [selectedWeekendFilter, setSelectedWeekendFilter] = useState<string>('all');
+  const [showBookedAndPast, setShowBookedAndPast] = useState(false);
   const [awaitingPage, setAwaitingPage] = useState(0);
   const [awaitingRowsPerPage, setAwaitingRowsPerPage] = useState(10);
 
@@ -218,7 +157,7 @@ export function AdminOutreach() {
   const [dispatchComplete, setDispatchComplete] = useState(false);
   const reviewVersion = useRef(0);
   const sendInFlight = useRef(false);
-  const [existingGigs, setExistingGigs] = useState<any[]>([]);
+  const [existingGigs, setExistingGigs] = useState<IcalendarGig[]>([]);
 
   // Sentiment colors configuration
   const sentimentColors: Record<string, { label: string; color: 'success' | 'error' | 'primary' | 'default' }> = {
@@ -271,7 +210,7 @@ export function AdminOutreach() {
 
   const loadGigs = useCallback(async () => {
     try {
-      const res = await customFetch(`${process.env.BackendUrl}/gig?artist=josh`, {
+      const res = await customFetch(`${process.env.BackendUrl}/gig?artist=jammusic`, {
         headers: { Authorization: `Bearer ${auth.token}` },
       });
       if (res.ok) {
@@ -500,6 +439,7 @@ export function AdminOutreach() {
       const availableCandidates = data.filter((cand) => {
         const conflicts = checkWeekendGigs(cand.name, structuredDate);
         const exactMatch = conflicts.some((g) => {
+          if (!g.datetime) return false;
           const start = new Date(`${structuredDate}T00:00:00`);
           const end = new Date(start);
           end.setDate(start.getDate() + 2);
@@ -672,21 +612,47 @@ export function AdminOutreach() {
     return !isAwaitingReply && !isNeverPitched;
   });
 
-  // Apply search filtering
+  // Apply search and active-weekend visibility filtering
   const q = search.trim().toLowerCase();
+  const todayYmd = formatLocalYmd(new Date());
+  const bookedOutreachRecords = filledRecords.filter((r) => r.status === 'booked');
+
+  const isOutreachRecordVisible = (record: IpendingReply) =>
+    showBookedAndPast || isWeekendActive(
+      resolveOutreachWeekendRange(record),
+      existingGigs,
+      bookedOutreachRecords,
+      { today: todayYmd, venuesMap },
+    );
+
+  const isReportVisible = (report: IreportSummary) =>
+    showBookedAndPast || isWeekendActive(
+      resolveReportWeekendRange(report),
+      existingGigs,
+      bookedOutreachRecords,
+      { today: todayYmd, venuesMap },
+    );
+
+  const visibleAwaitingReplyCampaigns = awaitingReplyCampaigns.filter((r) => isOutreachRecordVisible(r));
+  const visiblePendingReplies = pendingReplies.filter((r) => isOutreachRecordVisible(r));
+  const visibleReports = reports.filter((r) => isReportVisible(r));
 
   const availableWeekends = Array.from(
     new Set(
-      awaitingReplyCampaigns
+      visibleAwaitingReplyCampaigns
         .map((r) => getReplyTargetWeekendKey(r))
         .filter(Boolean),
     ),
   ).sort();
 
-  const filteredAwaitingReply = awaitingReplyCampaigns.filter((r) => {
-    if (selectedWeekendFilter !== 'all') {
+  const effectiveWeekendFilter = selectedWeekendFilter === 'all' || availableWeekends.includes(selectedWeekendFilter)
+    ? selectedWeekendFilter
+    : 'all';
+
+  const filteredAwaitingReply = visibleAwaitingReplyCampaigns.filter((r) => {
+    if (effectiveWeekendFilter !== 'all') {
       const key = getReplyTargetWeekendKey(r);
-      if (key !== selectedWeekendFilter) return false;
+      if (key !== effectiveWeekendFilter) return false;
     }
     const v = venuesMap[r.venueId];
     if (!q) return true;
@@ -826,11 +792,14 @@ export function AdminOutreach() {
           </Grid>
 
           {/* Quick Statistics Bar */}
-          <Box sx={{ display: 'flex', gap: 4, mt: 3, flexWrap: 'wrap', borderTop: '1px solid rgba(255,255,255,0.1)', pt: 2 }}>
+          <Box sx={{
+            display: 'flex', gap: 4, mt: 3, flexWrap: 'wrap', alignItems: 'center',
+            borderTop: '1px solid rgba(255,255,255,0.1)', pt: 2,
+          }}>
             <Box>
               <Typography variant="caption" sx={{ opacity: 0.6, display: 'block' }}>AWAITING REPLY</Typography>
               <Typography variant="h6" sx={{ fontWeight: 'bold', color: 'warning.light' }}>
-                {awaitingReplyCampaigns.length} Active
+                {visibleAwaitingReplyCampaigns.length} Active
               </Typography>
             </Box>
             <Box>
@@ -839,14 +808,30 @@ export function AdminOutreach() {
                 {neverPitchedVenues.length} Venues
               </Typography>
             </Box>
-            {pendingReplies.length > 0 && (
+            {visiblePendingReplies.length > 0 && (
               <Box>
                 <Typography variant="caption" sx={{ opacity: 0.6, display: 'block' }}>REPLY REVIEW QUEUE</Typography>
                 <Typography variant="h6" sx={{ fontWeight: 'bold', color: 'info.light' }} data-testid="replies-badge">
-                  {pendingReplies.length}
+                  {visiblePendingReplies.length}
                 </Typography>
               </Box>
             )}
+            <FormControlLabel
+              sx={{ ml: { xs: 0, sm: 'auto' }, color: 'white' }}
+              control={(
+                <Switch
+                  checked={showBookedAndPast}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setShowBookedAndPast(next);
+                    setAwaitingPage(0);
+                  }}
+                  color="primary"
+                  data-testid="toggle-show-booked-and-past"
+                />
+              )}
+              label="Show booked & past weekends"
+            />
           </Box>
         </Paper>
 
@@ -895,7 +880,7 @@ export function AdminOutreach() {
                     <Select
                       labelId="awaiting-weekend-filter-label"
                       id="awaiting-weekend-filter"
-                      value={selectedWeekendFilter}
+                      value={effectiveWeekendFilter}
                       label="Filter by Weekend"
                       onChange={(e) => {
                         setSelectedWeekendFilter(e.target.value as string);
@@ -903,9 +888,9 @@ export function AdminOutreach() {
                       }}
                       data-testid="awaiting-weekend-filter"
                     >
-                      <MenuItem value="all">All Weekends ({awaitingReplyCampaigns.length})</MenuItem>
+                      <MenuItem value="all">All Weekends ({visibleAwaitingReplyCampaigns.length})</MenuItem>
                       {availableWeekends.map((wk) => {
-                        const count = awaitingReplyCampaigns.filter((r) => getReplyTargetWeekendKey(r) === wk).length;
+                        const count = visibleAwaitingReplyCampaigns.filter((r) => getReplyTargetWeekendKey(r) === wk).length;
                         return (
                           <MenuItem key={wk} value={wk}>
                             {wk} ({count})
@@ -1517,7 +1502,7 @@ export function AdminOutreach() {
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                   <Description color="action" />
                   <Typography variant="h6" sx={{ fontWeight: 'bold' }}>
-                    Stored Run Reports ({reports.length})
+                    Stored Run Reports ({visibleReports.length})
                   </Typography>
                   <Chip size="small" label="History" variant="outlined" />
                 </Box>
@@ -1533,14 +1518,18 @@ export function AdminOutreach() {
                     <CircularProgress size={32} />
                   </Box>
                 )}
-                {!reportsLoading && reports.length === 0 && !reportsError && (
+                {!reportsLoading && visibleReports.length === 0 && !reportsError && (
                   <Box sx={{ p: 3, textAlign: 'center' }} data-testid="reports-empty">
-                    <Typography color="text.secondary">No stored run reports yet.</Typography>
+                    <Typography color="text.secondary">
+                      {reports.length === 0
+                        ? 'No stored run reports yet.'
+                        : 'No stored run reports for upcoming unbooked weekends.'}
+                    </Typography>
                   </Box>
                 )}
-                {!reportsLoading && reports.length > 0 && (
+                {!reportsLoading && visibleReports.length > 0 && (
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    {reports.map((r) => (
+                    {visibleReports.map((r) => (
                       <Card key={r.weekend} sx={{ borderRadius: 2, borderLeft: '4px solid #94a3b8' }} data-testid={`report-row-${r.weekend}`}>
                         <CardContent sx={{
                           display: 'flex', justifyContent: 'space-between', alignItems: 'center',

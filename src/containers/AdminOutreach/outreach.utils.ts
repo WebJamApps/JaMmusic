@@ -1,5 +1,6 @@
 import { getAllowedAdminRoles } from '../AdminUsers/admin-users.utils';
 import { customFetch } from 'src/lib/fetch.utils';
+import { formatVenueDateYMD } from 'src/lib/venueTimezone';
 
 // Outreach-specific API helpers (extracted from admin-venues.utils.ts per #1140).
 // Thin client over the existing web-jam-back endpoints: GET /outreach/candidates,
@@ -91,6 +92,7 @@ export interface IpendingReply {
   targetDates?: string;
   bookingPeriod?: string;
   targetWeekend?: { start: string; end: string };
+  bookedDate?: string;
   sentAt?: string;
   status: 'sent' | 'replied' | 'declined' | 'booked' | 'no-response' | 'target-filled';
   messageId?: string;
@@ -114,6 +116,204 @@ export interface IcandidateRadius {
   lat: number;
   lng: number;
   radiusMiles: number;
+}
+
+export interface IweekendRange {
+  start: string;
+  end: string;
+}
+
+export interface IcalendarGig {
+  _id?: string;
+  id?: number;
+  datetime?: string | Date | null;
+  venue?: string;
+  usState?: string;
+  venueId?: string | { _id?: string; usState?: string };
+}
+
+export function toDateOnly(value: string): string {
+  const match = value.match(/^\d{4}-\d{2}-\d{2}/);
+  return match ? match[0] : value;
+}
+
+export function formatLocalYmd(d: Date): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function isValidYmd(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const parsed = new Date(y, m - 1, d);
+  return parsed.getFullYear() === y && parsed.getMonth() === m - 1 && parsed.getDate() === d;
+}
+
+function addDaysYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return formatLocalYmd(new Date(y, m - 1, d + days));
+}
+
+function resolveRefYear(...dateStrings: (string | undefined)[]): number {
+  for (const s of dateStrings) {
+    if (!s) continue;
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) return d.getFullYear();
+  }
+  return new Date().getFullYear();
+}
+
+function parseMonthDay(monthName: string, day: number, year: number): Date | null {
+  const dt = new Date(`${monthName} ${day}, ${year} 00:00:00`);
+  if (Number.isNaN(dt.getTime()) || dt.getDate() !== day) return null;
+  return dt;
+}
+
+export function parseWeekendRange(
+  value: string,
+  fallbackYear: number = new Date().getFullYear(),
+): IweekendRange | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  const isoMatches = trimmed.match(/\b\d{4}-\d{2}-\d{2}\b/g);
+  if (isoMatches && isoMatches.length >= 2) {
+    const [start, end] = isoMatches;
+    return isValidYmd(start) && isValidYmd(end) && start <= end ? { start, end } : null;
+  }
+  if (isoMatches && isoMatches.length === 1) {
+    const [start] = isoMatches;
+    return isValidYmd(start) ? { start, end: addDaysYmd(start, 2) } : null;
+  }
+
+  const crossMonth = trimmed.match(
+    /\b([A-Za-z]+)\s+(\d{1,2})\s*(?:to|[-–])\s*([A-Za-z]+)\s+(\d{1,2})(?:,?\s*(\d{4}))?\b/i,
+  );
+  if (crossMonth) {
+    const startYear = crossMonth[5] ? parseInt(crossMonth[5], 10) : fallbackYear;
+    const startDay = parseInt(crossMonth[2], 10);
+    const endDay = parseInt(crossMonth[4], 10);
+    const startDate = parseMonthDay(crossMonth[1], startDay, startYear);
+    let endDate = parseMonthDay(crossMonth[3], endDay, startYear);
+    if (startDate && endDate && !crossMonth[5] && endDate < startDate) {
+      endDate = parseMonthDay(crossMonth[3], endDay, startYear + 1);
+    }
+    if (startDate && endDate && startDate <= endDate) {
+      return { start: formatLocalYmd(startDate), end: formatLocalYmd(endDate) };
+    }
+    return null;
+  }
+
+  const sameMonth = trimmed.match(/\b([A-Za-z]+)\s+(\d{1,2})\s*[-–]\s*(\d{1,2})(?:,?\s*(\d{4}))?\b/i);
+  if (sameMonth) {
+    const year = sameMonth[4] ? parseInt(sameMonth[4], 10) : fallbackYear;
+    const startDay = parseInt(sameMonth[2], 10);
+    const endDay = parseInt(sameMonth[3], 10);
+    const startDate = parseMonthDay(sameMonth[1], startDay, year);
+    const endDate = parseMonthDay(sameMonth[1], endDay, year);
+    if (startDate && endDate && startDate <= endDate) {
+      return { start: formatLocalYmd(startDate), end: formatLocalYmd(endDate) };
+    }
+  }
+
+  return null;
+}
+
+export function resolveInitialTargetWeekend(reply: IpendingReply): IweekendRange {
+  if (reply.targetWeekend?.start && reply.targetWeekend.end) {
+    return { start: toDateOnly(reply.targetWeekend.start), end: toDateOnly(reply.targetWeekend.end) };
+  }
+  if (!reply.targetDates) return { start: '', end: '' };
+  const refYear = resolveRefYear(reply.sentAt, reply.repliedAt);
+  return parseWeekendRange(reply.targetDates, refYear) ?? { start: '', end: '' };
+}
+
+export function resolveOutreachWeekendRange(reply: IpendingReply): IweekendRange | null {
+  if (reply.targetWeekend?.start && reply.targetWeekend.end) {
+    const start = toDateOnly(reply.targetWeekend.start);
+    const end = toDateOnly(reply.targetWeekend.end);
+    return isValidYmd(start) && isValidYmd(end) && start <= end ? { start, end } : null;
+  }
+  if (!reply.targetDates) return null;
+  return parseWeekendRange(reply.targetDates, resolveRefYear(reply.sentAt, reply.repliedAt));
+}
+
+export function resolveBookedRecordRange(record: IpendingReply): IweekendRange | null {
+  const fromWeekend = resolveOutreachWeekendRange(record);
+  if (fromWeekend) return fromWeekend;
+  if (!record.bookedDate) return null;
+  const dateOnly = toDateOnly(record.bookedDate.trim());
+  if (isValidYmd(dateOnly)) return { start: dateOnly, end: dateOnly };
+  const parsed = new Date(record.bookedDate);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const ymd = formatLocalYmd(parsed);
+  return isValidYmd(ymd) ? { start: ymd, end: ymd } : null;
+}
+
+export function resolveReportWeekendRange(report: IreportSummary): IweekendRange | null {
+  return parseWeekendRange(report.weekend, resolveRefYear(report.updated_at));
+}
+
+export function getReplyTargetWeekendKey(r: IpendingReply): string {
+  if (r.targetDates) return r.targetDates;
+  if (r.targetWeekend?.start && r.targetWeekend.end) {
+    return `${toDateOnly(r.targetWeekend.start)} to ${toDateOnly(r.targetWeekend.end)}`;
+  }
+  return '';
+}
+
+export function resolveGigDateYmd(
+  gig: IcalendarGig,
+  venuesMap?: Record<string, { usState?: string }>,
+): string | null {
+  if (!gig || !gig.datetime) return null;
+  if (typeof gig.datetime === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(gig.datetime.trim())) {
+    const trimmed = gig.datetime.trim();
+    return isValidYmd(trimmed) ? trimmed : null;
+  }
+  const dt = gig.datetime instanceof Date ? gig.datetime : new Date(gig.datetime);
+  if (Number.isNaN(dt.getTime())) return null;
+  const venueUsState = typeof gig.venueId === 'object' && gig.venueId
+    ? (gig.venueId.usState || (gig.venueId._id ? venuesMap?.[gig.venueId._id]?.usState : undefined))
+    : (gig.venueId ? venuesMap?.[gig.venueId]?.usState : undefined);
+  return formatVenueDateYMD(dt, gig.usState, venueUsState);
+}
+
+export function rangesOverlap(a: IweekendRange, b: IweekendRange): boolean {
+  return a.start <= b.end && b.start <= a.end;
+}
+
+export function isWeekendBooked(
+  range: IweekendRange,
+  gigs: IcalendarGig[],
+  bookedRecords: IpendingReply[],
+  venuesMap?: Record<string, { usState?: string }>,
+): boolean {
+  const hasCalendarGig = gigs.some((gig) => {
+    const gigYmd = resolveGigDateYmd(gig, venuesMap);
+    return gigYmd !== null && gigYmd >= range.start && gigYmd <= range.end;
+  });
+  if (hasCalendarGig) return true;
+
+  return bookedRecords.some((record) => {
+    if (record.status !== 'booked') return false;
+    const bookedRange = resolveBookedRecordRange(record);
+    return bookedRange !== null && rangesOverlap(range, bookedRange);
+  });
+}
+
+export function isWeekendActive(
+  range: IweekendRange | null,
+  gigs: IcalendarGig[],
+  bookedRecords: IpendingReply[],
+  options?: { today?: string; venuesMap?: Record<string, { usState?: string }> },
+): boolean {
+  if (!range) return true;
+  const today = options?.today ?? formatLocalYmd(new Date());
+  if (range.end < today) return false;
+  return !isWeekendBooked(range, gigs, bookedRecords, options?.venuesMap);
 }
 
 export const DEFAULT_RADIUS_MILES = 25;

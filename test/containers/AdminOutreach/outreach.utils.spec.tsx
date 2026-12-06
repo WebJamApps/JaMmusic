@@ -1,6 +1,9 @@
 import { webcrypto, createHash } from 'node:crypto';
 import outreachUtils, {
   clampRadiusMiles, dispatchApprovedBatch, fingerprintDraft,
+  parseWeekendRange, resolveOutreachWeekendRange, resolveBookedRecordRange,
+  resolveReportWeekendRange, resolveGigDateYmd, isWeekendBooked, isWeekendActive,
+  type IpendingReply, type IreportSummary, type IcalendarGig,
 } from 'src/containers/AdminOutreach/outreach.utils';
 
 const okJson = (data: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(data) } as Response);
@@ -340,5 +343,96 @@ describe('Outreach utils', () => {
     fetchMock.mockReturnValue(Promise.resolve(new Response('', { status: 401, statusText: 'Unauthorized' })));
     await expect(outreachUtils.getCandidates('bad-tok')).rejects.toThrow('401');
     expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'auth:logout' }));
+  });
+
+  describe('active-weekend visibility helpers', () => {
+    it('parses ISO ranges, single ISO dates, same-month, and cross-month display dates, returning null on invalid input', () => {
+      expect(parseWeekendRange('2026-10-16-to-2026-10-18')).toEqual({ start: '2026-10-16', end: '2026-10-18' });
+      expect(parseWeekendRange('2026-10-16 to 2026-10-18')).toEqual({ start: '2026-10-16', end: '2026-10-18' });
+      expect(parseWeekendRange('2026-10-16')).toEqual({ start: '2026-10-16', end: '2026-10-18' });
+      expect(parseWeekendRange('Oct 16-18', 2026)).toEqual({ start: '2026-10-16', end: '2026-10-18' });
+      expect(parseWeekendRange('Sept 25-27', 2026)).toEqual({ start: '2026-09-25', end: '2026-09-27' });
+      expect(parseWeekendRange('Oct 30 to Nov 1', 2026)).toEqual({ start: '2026-10-30', end: '2026-11-01' });
+      expect(parseWeekendRange('Dec 31 to Jan 2', 2026)).toEqual({ start: '2026-12-31', end: '2027-01-02' });
+      expect(parseWeekendRange('')).toBeNull();
+      expect(parseWeekendRange('2026-10-18 to 2026-10-16')).toBeNull();
+      expect(parseWeekendRange('2026-02-30')).toBeNull();
+      expect(parseWeekendRange('legacy-spring')).toBeNull();
+      expect(parseWeekendRange('Feb 30-31', 2026)).toBeNull();
+    });
+
+    it('resolves outreach record, booked record, and stored report weekend ranges', () => {
+      const base: IpendingReply = { _id: '1', venueId: 'v1', status: 'sent' };
+      expect(resolveOutreachWeekendRange(base)).toBeNull();
+      expect(resolveOutreachWeekendRange({
+        ...base,
+        targetWeekend: { start: '2027-03-12T00:00:00.000Z', end: '2027-03-14T00:00:00.000Z' },
+      })).toEqual({ start: '2027-03-12', end: '2027-03-14' });
+      expect(resolveOutreachWeekendRange({
+        ...base,
+        targetWeekend: { start: 'bad', end: 'bad' },
+      })).toBeNull();
+      expect(resolveOutreachWeekendRange({
+        ...base,
+        targetDates: 'Apr 2-4',
+        repliedAt: '2027-01-15T12:00:00.000Z',
+      })).toEqual({ start: '2027-04-02', end: '2027-04-04' });
+
+      expect(resolveBookedRecordRange({
+        ...base,
+        status: 'booked',
+        bookedDate: '2027-05-08T18:00:00.000Z',
+      })).toEqual({ start: '2027-05-08', end: '2027-05-08' });
+      expect(resolveBookedRecordRange({ ...base, status: 'booked', bookedDate: 'not-a-date' })).toBeNull();
+
+      const report: IreportSummary = {
+        _id: 'rep1',
+        weekend: '2027-06-04-to-2027-06-06',
+        title: 'June',
+        candidatesCount: 5,
+        dispatchedCount: 5,
+        updated_at: '2027-05-01T00:00:00.000Z',
+      };
+      expect(resolveReportWeekendRange(report)).toEqual({ start: '2027-06-04', end: '2027-06-06' });
+      expect(resolveReportWeekendRange({ ...report, weekend: 'unknown' })).toBeNull();
+    });
+
+    it('resolves calendar gig dates with venue timezone and detects booked and past weekends', () => {
+      const venuesMap = { v1: { usState: 'VA' } };
+      // Midnight UTC on Oct 17 is 8:00 PM EDT on Oct 16 in Virginia.
+      const vaGig: IcalendarGig = {
+        datetime: '2026-10-17T00:00:00.000Z',
+        venueId: 'v1',
+      };
+      expect(resolveGigDateYmd(vaGig, venuesMap)).toBe('2026-10-16');
+      expect(resolveGigDateYmd({ datetime: '2026-11-07' })).toBe('2026-11-07');
+      expect(resolveGigDateYmd({ datetime: 'invalid-date' })).toBeNull();
+      expect(resolveGigDateYmd({ datetime: null })).toBeNull();
+
+      const octWeekend = { start: '2026-10-16', end: '2026-10-18' };
+      const novWeekend = { start: '2026-11-06', end: '2026-11-08' };
+      const bookedRec: IpendingReply = {
+        _id: 'b1',
+        venueId: 'v2',
+        status: 'booked',
+        bookedDate: '2026-11-07',
+      };
+      const targetFilledRec: IpendingReply = {
+        _id: 'tf1',
+        venueId: 'v3',
+        status: 'target-filled',
+        targetWeekend: { start: '2026-12-04', end: '2026-12-06' },
+      };
+
+      expect(isWeekendBooked(octWeekend, [vaGig], [], venuesMap)).toBe(true);
+      expect(isWeekendBooked(novWeekend, [], [bookedRec], venuesMap)).toBe(true);
+      expect(isWeekendBooked({ start: '2026-12-04', end: '2026-12-06' }, [], [targetFilledRec])).toBe(false);
+
+      expect(isWeekendActive(octWeekend, [vaGig], [], { today: '2026-10-01', venuesMap })).toBe(false);
+      expect(isWeekendActive(novWeekend, [], [bookedRec], { today: '2026-10-01', venuesMap })).toBe(false);
+      expect(isWeekendActive({ start: '2026-10-09', end: '2026-10-11' }, [], [], { today: '2026-10-12' })).toBe(false);
+      expect(isWeekendActive({ start: '2026-10-09', end: '2026-10-11' }, [], [], { today: '2026-10-11' })).toBe(true);
+      expect(isWeekendActive(null, [vaGig], [bookedRec], { today: '2026-12-06' })).toBe(true);
+    });
   });
 });
