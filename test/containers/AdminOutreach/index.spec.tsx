@@ -1805,5 +1805,264 @@ describe('AdminOutreach', () => {
       expect(nearInput).toHaveValue('Lynchburg, VA');
     });
   });
+
+  describe('Active-weekend working view on the admin outreach screen', () => {
+    afterEach(() => {
+      vi.setSystemTime(1483228800000);
+    });
+
+    it('fetches calendar gigs with GET /gig?artist=jammusic', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify([]), { status: 200 }));
+      vi.stubGlobal('fetch', fetchMock);
+
+      await renderPage();
+
+      const gigCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/gig'));
+      expect(gigCall).toBeDefined();
+      expect(String(gigCall?.[0])).toContain('/gig?artist=jammusic');
+      expect(String(gigCall?.[0])).not.toContain('artist=josh');
+    });
+
+    it(
+      'hides booked and past unbooked weekends by default, keeps unparseable and Blocked Venue-Weekends visible, and reveals history on toggle',
+      async () => {
+      vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
+
+      const pending: IpendingReply[] = [
+        {
+          _id: 'rep-upcoming',
+          venueId: 'v1',
+          status: 'replied',
+          targetWeekend: { start: '2027-02-05T00:00:00.000Z', end: '2027-02-07T00:00:00.000Z' },
+          sentAt: '2026-12-01T12:00:00.000Z',
+        },
+        {
+          _id: 'rep-booked-gig',
+          venueId: 'v2',
+          status: 'replied',
+          targetWeekend: { start: '2027-03-05T00:00:00.000Z', end: '2027-03-07T00:00:00.000Z' },
+          sentAt: '2026-12-02T12:00:00.000Z',
+        },
+      ];
+
+      const sent: IpendingReply[] = [
+        {
+          _id: 'sent-upcoming',
+          venueId: 'v3',
+          status: 'sent',
+          targetWeekend: { start: '2027-02-05T00:00:00.000Z', end: '2027-02-07T00:00:00.000Z' },
+          sentAt: '2026-12-03T12:00:00.000Z',
+        },
+        {
+          _id: 'sent-booked-rec',
+          venueId: 'v4',
+          status: 'sent',
+          targetWeekend: { start: '2027-04-02T00:00:00.000Z', end: '2027-04-04T00:00:00.000Z' },
+          sentAt: '2026-12-04T12:00:00.000Z',
+        },
+        {
+          _id: 'sent-past',
+          venueId: 'v5',
+          status: 'sent',
+          targetWeekend: { start: '2026-11-13T00:00:00.000Z', end: '2026-11-15T00:00:00.000Z' },
+          sentAt: '2026-10-15T12:00:00.000Z',
+        },
+        {
+          _id: 'sent-target-filled',
+          venueId: 'v6',
+          status: 'sent',
+          targetWeekend: { start: '2027-05-07T00:00:00.000Z', end: '2027-05-09T00:00:00.000Z' },
+          sentAt: '2026-12-05T12:00:00.000Z',
+        },
+        {
+          _id: 'sent-unparseable',
+          venueId: 'v7',
+          status: 'sent',
+          targetDates: 'next spring',
+          sentAt: '2026-12-05T14:00:00.000Z',
+        },
+      ];
+
+      const bookedRecords: IpendingReply[] = [
+        {
+          _id: 'bk-apr',
+          venueId: 'v4',
+          status: 'booked',
+          targetWeekend: { start: '2027-04-02T00:00:00.000Z', end: '2027-04-04T00:00:00.000Z' },
+          bookedDate: '2027-04-03',
+          sentAt: '2026-11-20T12:00:00.000Z',
+        },
+      ];
+
+      const targetFilledRecords: IpendingReply[] = [
+        {
+          _id: 'tf-may',
+          venueId: 'v6',
+          status: 'target-filled',
+          targetWeekend: { start: '2027-05-07T00:00:00.000Z', end: '2027-05-09T00:00:00.000Z' },
+          sentAt: '2026-11-21T12:00:00.000Z',
+        },
+      ];
+
+      const reports = [
+        {
+          _id: 'r-up',
+          weekend: '2027-02-05-to-2027-02-07',
+          title: 'Feb Upcoming',
+          candidatesCount: 10,
+          dispatchedCount: 6,
+          updated_at: '2026-12-01T00:00:00.000Z',
+        },
+        {
+          _id: 'r-gig',
+          weekend: '2027-03-05-to-2027-03-07',
+          title: 'Mar Gig Booked',
+          candidatesCount: 9,
+          dispatchedCount: 5,
+          updated_at: '2026-12-01T00:00:00.000Z',
+        },
+        {
+          _id: 'r-rec',
+          weekend: '2027-04-02-to-2027-04-04',
+          title: 'Apr Record Booked',
+          candidatesCount: 8,
+          dispatchedCount: 4,
+          updated_at: '2026-12-01T00:00:00.000Z',
+        },
+        {
+          _id: 'r-past',
+          weekend: '2026-11-13-to-2026-11-15',
+          title: 'Nov Past',
+          candidatesCount: 7,
+          dispatchedCount: 3,
+          updated_at: '2026-10-15T00:00:00.000Z',
+        },
+        {
+          _id: 'r-legacy',
+          weekend: 'legacy-unparseable',
+          title: 'Legacy Report',
+          candidatesCount: 4,
+          dispatchedCount: 2,
+          updated_at: '2026-10-01T00:00:00.000Z',
+        },
+      ];
+
+      vi.stubGlobal('fetch', vi.fn((url: string) => {
+        if (url.includes('/gig?artist=jammusic')) {
+          return Promise.resolve(new Response(JSON.stringify([
+            { _id: 'g1', datetime: '2027-03-06T18:00:00.000Z', venue: 'Booked Hall' },
+          ]), { status: 200 }));
+        }
+        return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+      }));
+
+      outreachUtils.getPendingReplies = vi.fn().mockResolvedValue(pending);
+      outreachUtils.listOutreach = vi.fn((_token: string, query?: { status?: string }) => {
+        if (query?.status === 'sent') return Promise.resolve(sent);
+        if (query?.status === 'booked') return Promise.resolve(bookedRecords);
+        if (query?.status === 'target-filled') return Promise.resolve(targetFilledRecords);
+        return Promise.resolve([]);
+      }) as unknown as typeof outreachUtils.listOutreach;
+      outreachUtils.getReportIndex = vi.fn().mockResolvedValue(reports);
+      adminVenuesUtils.listVenues = vi.fn().mockResolvedValue([
+        { _id: 'v1', name: 'Upcoming Reply Venue', city: 'Salem', usState: 'VA' },
+        { _id: 'v2', name: 'Gig Booked Venue', city: 'Roanoke', usState: 'VA' },
+        { _id: 'v3', name: 'Upcoming Sent Venue', city: 'Lynchburg', usState: 'VA' },
+        { _id: 'v4', name: 'Record Booked Venue', city: 'Blacksburg', usState: 'VA' },
+        { _id: 'v5', name: 'Past Sent Venue', city: 'Radford', usState: 'VA' },
+        { _id: 'v6', name: 'Target Filled Only Venue', city: 'Floyd', usState: 'VA' },
+        { _id: 'v7', name: 'Legacy Unparseable Venue', city: 'Bedford', usState: 'VA' },
+      ]);
+
+      await renderPage();
+
+      const toggle = getInput('toggle-show-booked-and-past');
+      expect(toggle).not.toBeChecked();
+
+      // Default view: 4 active awaiting-reply cards, 1 in reply review queue
+      expect(screen.getByText('4 Active')).toBeInTheDocument();
+      expect(screen.getByTestId('replies-badge')).toHaveTextContent('1');
+      expect(screen.getByText(/Awaiting Reply \(4\)/)).toBeInTheDocument();
+      expect(screen.getByTestId('reply-card-rep-upcoming')).toBeInTheDocument();
+      expect(screen.getByTestId('reply-card-sent-upcoming')).toBeInTheDocument();
+      expect(screen.getByTestId('reply-card-sent-target-filled')).toBeInTheDocument();
+      expect(screen.getByTestId('reply-card-sent-unparseable')).toBeInTheDocument();
+      expect(screen.queryByTestId('reply-card-rep-booked-gig')).toBeNull();
+      expect(screen.queryByTestId('reply-card-sent-booked-rec')).toBeNull();
+      expect(screen.queryByTestId('reply-card-sent-past')).toBeNull();
+
+      // Filter by Weekend dropdown reflects visible weekends only
+      const weekendFilter = screen.getByTestId('awaiting-weekend-filter');
+      const visibleOptions = Array.from(weekendFilter.querySelectorAll('option')).map((o) => o.textContent);
+      expect(visibleOptions).toEqual([
+        'All Weekends (4)',
+        '2027-02-05 to 2027-02-07 (2)',
+        '2027-05-07 to 2027-05-09 (1)',
+        'next spring (1)',
+      ]);
+
+      // Stored Run Reports hides booked & past, keeps upcoming & unparseable
+      expect(screen.getByText(/Stored Run Reports \(2\)/)).toBeInTheDocument();
+      expect(screen.getByTestId('report-row-2027-02-05-to-2027-02-07')).toBeInTheDocument();
+      expect(screen.getByTestId('report-row-legacy-unparseable')).toBeInTheDocument();
+      expect(screen.queryByTestId('report-row-2027-03-05-to-2027-03-07')).toBeNull();
+      expect(screen.queryByTestId('report-row-2027-04-02-to-2027-04-04')).toBeNull();
+      expect(screen.queryByTestId('report-row-2026-11-13-to-2026-11-15')).toBeNull();
+
+      // Blocked Venue-Weekends stays untouched for Reopen
+      expect(screen.getByText(/Blocked Venue-Weekends \(2\)/)).toBeInTheDocument();
+      expect(screen.getByTestId('filled-record-bk-apr')).toBeInTheDocument();
+      expect(screen.getByTestId('filled-record-tf-may')).toBeInTheDocument();
+      expect(screen.getByTestId('filled-reopen-btn-bk-apr')).toBeInTheDocument();
+
+      // Flipping the toggle reveals booked and past items in place
+      await act(async () => { fireEvent.click(toggle); });
+      expect(toggle).toBeChecked();
+      expect(screen.getByText('7 Active')).toBeInTheDocument();
+      expect(screen.getByTestId('replies-badge')).toHaveTextContent('2');
+      expect(screen.getByText(/Awaiting Reply \(7\)/)).toBeInTheDocument();
+      expect(screen.getByTestId('reply-card-rep-booked-gig')).toBeInTheDocument();
+      expect(screen.getByTestId('reply-card-sent-booked-rec')).toBeInTheDocument();
+      expect(screen.getByTestId('reply-card-sent-past')).toBeInTheDocument();
+      expect(screen.getByText(/Stored Run Reports \(5\)/)).toBeInTheDocument();
+      expect(screen.getByTestId('report-row-2027-03-05-to-2027-03-07')).toBeInTheDocument();
+      expect(screen.getByTestId('report-row-2027-04-02-to-2027-04-04')).toBeInTheDocument();
+      expect(screen.getByTestId('report-row-2026-11-13-to-2026-11-15')).toBeInTheDocument();
+
+      // Select a past weekend, then flip toggle back off: filter resets safely to 'all'
+      await act(async () => {
+        fireEvent.change(weekendFilter, { target: { value: '2026-11-13 to 2026-11-15' } });
+      });
+      expect(screen.getByText(/Awaiting Reply \(1\)/)).toBeInTheDocument();
+      await act(async () => { fireEvent.click(toggle); });
+      expect(toggle).not.toBeChecked();
+      expect(screen.getByText(/Awaiting Reply \(4\)/)).toBeInTheDocument();
+    });
+
+    it('shows a scoped empty message in Stored Run Reports when all reports are booked or past', async () => {
+      vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
+      outreachUtils.getReportIndex = vi.fn().mockResolvedValue([
+        {
+          _id: 'r-past',
+          weekend: '2026-10-16-to-2026-10-18',
+          title: 'October Past Run',
+          candidatesCount: 12,
+          dispatchedCount: 9,
+          updated_at: '2026-10-01T00:00:00.000Z',
+        },
+      ]);
+
+      await renderPage();
+
+      expect(screen.getByText(/Stored Run Reports \(0\)/)).toBeInTheDocument();
+      expect(screen.getByTestId('reports-empty')).toHaveTextContent(
+        'No stored run reports for upcoming unbooked weekends.',
+      );
+
+      await act(async () => { fireEvent.click(getInput('toggle-show-booked-and-past')); });
+      expect(screen.getByText(/Stored Run Reports \(1\)/)).toBeInTheDocument();
+      expect(screen.getByTestId('report-row-2026-10-16-to-2026-10-18')).toBeInTheDocument();
+    });
+  });
 });
 
