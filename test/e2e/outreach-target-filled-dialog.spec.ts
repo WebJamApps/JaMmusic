@@ -3,7 +3,25 @@ import { test, expect } from '@playwright/test';
 // The backend stores targetWeekend bounds as Dates, so /outreach/replies/pending returns them as
 // full ISO strings. The target-filled dialog must show those dates, keep them locked (the backend
 // refuses a different weekend), and send them back unchanged.
-const storedWeekend = { start: '2026-11-06T00:00:00.000Z', end: '2026-11-08T00:00:00.000Z' };
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const futureStart = new Date(Date.now() + 14 * 86_400_000);
+const futureEnd = new Date(futureStart.getTime() + 2 * 86_400_000);
+const startMonth = pad2(futureStart.getUTCMonth() + 1);
+const startDay = pad2(futureStart.getUTCDate());
+const startYear = String(futureStart.getUTCFullYear());
+const endMonth = pad2(futureEnd.getUTCMonth() + 1);
+const endDay = pad2(futureEnd.getUTCDate());
+const endYear = String(futureEnd.getUTCFullYear());
+const storedWeekend = {
+  start: `${startYear}-${startMonth}-${startDay}T00:00:00.000Z`,
+  end: `${endYear}-${endMonth}-${endDay}T00:00:00.000Z`,
+};
+const startMonthShort = futureStart.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+const endMonthShort = futureEnd.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+const targetDatesLabel = startMonth === endMonth
+  ? `${startMonthShort} ${futureStart.getUTCDate()}-${futureEnd.getUTCDate()}`
+  : `${startMonthShort} ${futureStart.getUTCDate()} to ${endMonthShort} ${futureEnd.getUTCDate()}`;
+const recentSentAt = new Date(Date.now() - 7 * 86_400_000).toISOString();
 
 test.describe('Admin Outreach target-filled dialog', () => {
   test.beforeEach(async ({ context, page }) => {
@@ -44,9 +62,9 @@ test.describe('Admin Outreach target-filled dialog', () => {
             _id: 'r-iso',
             venueId: 'v-iso',
             status: 'replied',
-            targetDates: 'Nov 6-8',
+            targetDates: targetDatesLabel,
             targetWeekend: storedWeekend,
-            sentAt: '2026-09-20T12:00:00.000Z',
+            sentAt: recentSentAt,
           },
         ]),
       });
@@ -88,10 +106,12 @@ test.describe('Admin Outreach target-filled dialog', () => {
 
     const startGroup = dialog.getByRole('group', { name: 'Weekend Start Date' });
     const endGroup = dialog.getByRole('group', { name: 'Weekend End Date' });
-    await expect(startGroup.getByRole('spinbutton', { name: 'Month' })).toHaveText('11');
-    await expect(startGroup.getByRole('spinbutton', { name: 'Day' })).toHaveText('06');
-    await expect(startGroup.getByRole('spinbutton', { name: 'Year' })).toHaveText('2026');
-    await expect(endGroup.getByRole('spinbutton', { name: 'Day' })).toHaveText('08');
+    await expect(startGroup.getByRole('spinbutton', { name: 'Month' })).toHaveText(startMonth);
+    await expect(startGroup.getByRole('spinbutton', { name: 'Day' })).toHaveText(startDay);
+    await expect(startGroup.getByRole('spinbutton', { name: 'Year' })).toHaveText(startYear);
+    await expect(endGroup.getByRole('spinbutton', { name: 'Month' })).toHaveText(endMonth);
+    await expect(endGroup.getByRole('spinbutton', { name: 'Day' })).toHaveText(endDay);
+    await expect(endGroup.getByRole('spinbutton', { name: 'Year' })).toHaveText(endYear);
     await expect(startGroup.getByRole('spinbutton', { name: 'Month' })).toHaveAttribute('aria-disabled', 'true');
     await expect(dialog.locator('[data-testid="target-filled-prompt"]'))
       .toContainText('This pitch was sent for the weekend below');
