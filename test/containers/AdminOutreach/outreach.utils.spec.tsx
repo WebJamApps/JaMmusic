@@ -1,7 +1,7 @@
 import { webcrypto, createHash } from 'node:crypto';
 import outreachUtils, {
   clampRadiusMiles, dispatchApprovedBatch, fingerprintDraft,
-  parseWeekendRange, resolveOutreachWeekendRange, resolveBookedRecordRange,
+  parseWeekendRange, resolveInitialTargetWeekend, resolveOutreachWeekendRange, resolveBookedRecordRange,
   resolveReportWeekendRange, resolveGigDateYmd, isWeekendBooked, isWeekendActive,
   type IpendingReply, type IreportSummary, type IcalendarGig,
 } from 'src/containers/AdminOutreach/outreach.utils';
@@ -377,6 +377,29 @@ describe('Outreach utils', () => {
         targetDates: 'Apr 2-4',
         repliedAt: '2027-01-15T12:00:00.000Z',
       })).toEqual({ start: '2027-04-02', end: '2027-04-04' });
+
+      const crossYearRange = resolveOutreachWeekendRange({
+        ...base,
+        targetDates: 'Jan 8-10',
+        sentAt: '2026-11-20T12:00:00.000Z',
+      });
+      expect(crossYearRange).toEqual({ start: '2027-01-08', end: '2027-01-10' });
+      expect(isWeekendActive(crossYearRange, [], [], { today: '2026-12-06' })).toBe(true);
+      expect(resolveInitialTargetWeekend({
+        ...base,
+        targetDates: 'Jan 8-10',
+        sentAt: '2026-11-20T12:00:00.000Z',
+      })).toEqual({ start: '2027-01-08', end: '2027-01-10' });
+      expect(resolveOutreachWeekendRange({
+        ...base,
+        targetDates: 'Jan 30 to Feb 1',
+        sentAt: '2026-11-20T12:00:00.000Z',
+      })).toEqual({ start: '2027-01-30', end: '2027-02-01' });
+      expect(resolveOutreachWeekendRange({
+        ...base,
+        targetDates: 'Jan 8-10, 2026',
+        sentAt: '2026-11-20T12:00:00.000Z',
+      })).toEqual({ start: '2026-01-08', end: '2026-01-10' });
 
       expect(resolveBookedRecordRange({
         ...base,

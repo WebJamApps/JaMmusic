@@ -156,13 +156,15 @@ function addDaysYmd(ymd: string, days: number): string {
   return formatLocalYmd(new Date(y, m - 1, d + days));
 }
 
-function resolveRefYear(...dateStrings: (string | undefined)[]): number {
+function resolveRefDate(...dateStrings: (string | undefined)[]): { year: number; ymd?: string } {
   for (const s of dateStrings) {
     if (!s) continue;
     const d = new Date(s);
-    if (!Number.isNaN(d.getTime())) return d.getFullYear();
+    if (!Number.isNaN(d.getTime())) {
+      return { year: d.getFullYear(), ymd: formatLocalYmd(d) };
+    }
   }
-  return new Date().getFullYear();
+  return { year: new Date().getFullYear() };
 }
 
 function parseMonthDay(monthName: string, day: number, year: number): Date | null {
@@ -171,9 +173,43 @@ function parseMonthDay(monthName: string, day: number, year: number): Date | nul
   return dt;
 }
 
+function buildCrossMonthRange(
+  startMonth: string,
+  startDay: number,
+  endMonth: string,
+  endDay: number,
+  startYear: number,
+  hasExplicitYear: boolean,
+): IweekendRange | null {
+  const startDate = parseMonthDay(startMonth, startDay, startYear);
+  let endDate = parseMonthDay(endMonth, endDay, startYear);
+  if (startDate && endDate && !hasExplicitYear && endDate < startDate) {
+    endDate = parseMonthDay(endMonth, endDay, startYear + 1);
+  }
+  if (startDate && endDate && startDate <= endDate) {
+    return { start: formatLocalYmd(startDate), end: formatLocalYmd(endDate) };
+  }
+  return null;
+}
+
+function buildSameMonthRange(
+  monthName: string,
+  startDay: number,
+  endDay: number,
+  year: number,
+): IweekendRange | null {
+  const startDate = parseMonthDay(monthName, startDay, year);
+  const endDate = parseMonthDay(monthName, endDay, year);
+  if (startDate && endDate && startDate <= endDate) {
+    return { start: formatLocalYmd(startDate), end: formatLocalYmd(endDate) };
+  }
+  return null;
+}
+
 export function parseWeekendRange(
   value: string,
   fallbackYear: number = new Date().getFullYear(),
+  refDateYmd?: string,
 ): IweekendRange | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
@@ -192,30 +228,34 @@ export function parseWeekendRange(
     /\b([A-Za-z]+)\s+(\d{1,2})\s*(?:to|[-–])\s*([A-Za-z]+)\s+(\d{1,2})(?:,?\s*(\d{4}))?\b/i,
   );
   if (crossMonth) {
-    const startYear = crossMonth[5] ? parseInt(crossMonth[5], 10) : fallbackYear;
+    const explicitYear = crossMonth[5] ? parseInt(crossMonth[5], 10) : null;
     const startDay = parseInt(crossMonth[2], 10);
     const endDay = parseInt(crossMonth[4], 10);
-    const startDate = parseMonthDay(crossMonth[1], startDay, startYear);
-    let endDate = parseMonthDay(crossMonth[3], endDay, startYear);
-    if (startDate && endDate && !crossMonth[5] && endDate < startDate) {
-      endDate = parseMonthDay(crossMonth[3], endDay, startYear + 1);
+    const range = buildCrossMonthRange(
+      crossMonth[1],
+      startDay,
+      crossMonth[3],
+      endDay,
+      explicitYear ?? fallbackYear,
+      Boolean(explicitYear),
+    );
+    // A year-less pitch targets a weekend on or after its reference date.
+    if (!explicitYear && refDateYmd && (!range || range.end < refDateYmd)) {
+      return buildCrossMonthRange(crossMonth[1], startDay, crossMonth[3], endDay, fallbackYear + 1, false);
     }
-    if (startDate && endDate && startDate <= endDate) {
-      return { start: formatLocalYmd(startDate), end: formatLocalYmd(endDate) };
-    }
-    return null;
+    return range;
   }
 
   const sameMonth = trimmed.match(/\b([A-Za-z]+)\s+(\d{1,2})\s*[-–]\s*(\d{1,2})(?:,?\s*(\d{4}))?\b/i);
   if (sameMonth) {
-    const year = sameMonth[4] ? parseInt(sameMonth[4], 10) : fallbackYear;
+    const explicitYear = sameMonth[4] ? parseInt(sameMonth[4], 10) : null;
     const startDay = parseInt(sameMonth[2], 10);
     const endDay = parseInt(sameMonth[3], 10);
-    const startDate = parseMonthDay(sameMonth[1], startDay, year);
-    const endDate = parseMonthDay(sameMonth[1], endDay, year);
-    if (startDate && endDate && startDate <= endDate) {
-      return { start: formatLocalYmd(startDate), end: formatLocalYmd(endDate) };
+    const range = buildSameMonthRange(sameMonth[1], startDay, endDay, explicitYear ?? fallbackYear);
+    if (!explicitYear && refDateYmd && (!range || range.end < refDateYmd)) {
+      return buildSameMonthRange(sameMonth[1], startDay, endDay, fallbackYear + 1);
     }
+    return range;
   }
 
   return null;
@@ -226,8 +266,8 @@ export function resolveInitialTargetWeekend(reply: IpendingReply): IweekendRange
     return { start: toDateOnly(reply.targetWeekend.start), end: toDateOnly(reply.targetWeekend.end) };
   }
   if (!reply.targetDates) return { start: '', end: '' };
-  const refYear = resolveRefYear(reply.sentAt, reply.repliedAt);
-  return parseWeekendRange(reply.targetDates, refYear) ?? { start: '', end: '' };
+  const { year, ymd } = resolveRefDate(reply.sentAt, reply.repliedAt);
+  return parseWeekendRange(reply.targetDates, year, ymd) ?? { start: '', end: '' };
 }
 
 export function resolveOutreachWeekendRange(reply: IpendingReply): IweekendRange | null {
@@ -237,7 +277,8 @@ export function resolveOutreachWeekendRange(reply: IpendingReply): IweekendRange
     return isValidYmd(start) && isValidYmd(end) && start <= end ? { start, end } : null;
   }
   if (!reply.targetDates) return null;
-  return parseWeekendRange(reply.targetDates, resolveRefYear(reply.sentAt, reply.repliedAt));
+  const { year, ymd } = resolveRefDate(reply.sentAt, reply.repliedAt);
+  return parseWeekendRange(reply.targetDates, year, ymd);
 }
 
 export function resolveBookedRecordRange(record: IpendingReply): IweekendRange | null {
@@ -253,7 +294,8 @@ export function resolveBookedRecordRange(record: IpendingReply): IweekendRange |
 }
 
 export function resolveReportWeekendRange(report: IreportSummary): IweekendRange | null {
-  return parseWeekendRange(report.weekend, resolveRefYear(report.updated_at));
+  const { year, ymd } = resolveRefDate(report.updated_at);
+  return parseWeekendRange(report.weekend, year, ymd);
 }
 
 export function getReplyTargetWeekendKey(r: IpendingReply): string {
