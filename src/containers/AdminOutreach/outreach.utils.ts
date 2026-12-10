@@ -144,6 +144,17 @@ export function formatLocalYmd(d: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+// A gig's `venue` is stored as HTML (often a link), so only its text is shown.
+export function describeWeekendGig(gig: IcalendarGig): string {
+  const venue = new DOMParser().parseFromString(gig.venue || '', 'text/html').body.textContent?.trim()
+    || 'venue not named';
+  if (!gig.datetime) return venue;
+  const date = new Date(gig.datetime).toLocaleDateString('en-US', {
+    weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+  });
+  return `${date} at ${venue}`;
+}
+
 export function isValidYmd(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [y, m, d] = value.split('-').map(Number);
@@ -401,15 +412,20 @@ async function discoverPlace(token: string, q: string): Promise<IplacePosition |
   };
 }
 
+export interface IcandidateLookup {
+  candidates: Icandidate[];
+  weekendGigs: IcalendarGig[];
+}
+
+// The backend answers `{ candidates, weekendGigs }` when `targetDates` names a
+// weekend, and a plain array when it does not.
 async function getCandidates(
   token: string,
   targetDates?: string,
-  eligibleFor?: string,
   radius?: IcandidateRadius,
-): Promise<Icandidate[]> {
+): Promise<IcandidateLookup> {
   const qs = [];
   if (targetDates) qs.push(`targetDates=${encodeURIComponent(targetDates)}`);
-  if (eligibleFor) qs.push(`eligibleFor=${encodeURIComponent(eligibleFor)}`);
   if (
     radius
     && Number.isFinite(radius.lat)
@@ -424,7 +440,9 @@ async function getCandidates(
   const query = qs.length > 0 ? `?${qs.join('&')}` : '';
   const res = await customFetch(`${outreachUrl}/candidates${query}`, { headers: headers(token) });
   if (!res.ok) throw await responseError(res);
-  return await res.json() as Icandidate[];
+  const body = await res.json() as Icandidate[] | IcandidateLookup;
+  if (Array.isArray(body)) return { candidates: body, weekendGigs: [] };
+  return { candidates: body.candidates, weekendGigs: body.weekendGigs ?? [] };
 }
 
 async function responseError(res: Response): Promise<Error> {

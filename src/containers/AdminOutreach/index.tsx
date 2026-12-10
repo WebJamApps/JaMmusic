@@ -25,7 +25,7 @@ import outreachUtils, {
   type IcalendarGig, dispatchApprovedBatch, hasCompletePreviews, clampRadiusMiles,
   DEFAULT_RADIUS_MILES, MIN_RADIUS_MILES, MAX_RADIUS_MILES, formatLocalYmd,
   resolveInitialTargetWeekend, resolveOutreachWeekendRange, resolveReportWeekendRange,
-  getReplyTargetWeekendKey, isWeekendActive,
+  getReplyTargetWeekendKey, isWeekendActive, describeWeekendGig,
 } from './outreach.utils';
 import { OutreachDialog } from './OutreachDialog';
 
@@ -75,6 +75,13 @@ function deriveDisplayDate(dateStr: string): string {
     return `${startMonth} ${startDay}-${endDay}`;
   }
   return `${startMonth} ${startDay} to ${endMonth} ${endDay}`;
+}
+
+// A target weekend runs from the picked start date through two days later.
+function weekendEndDate(start: string): string {
+  const end = new Date(`${start}T00:00:00Z`);
+  end.setUTCDate(end.getUTCDate() + 2);
+  return end.toISOString().slice(0, 10);
 }
 
 function candidateLabel(c: Icandidate): string {
@@ -141,6 +148,7 @@ export function AdminOutreach() {
   } | null>(null);
   const [nearUnavailable, setNearUnavailable] = useState('');
   const [candidates, setCandidates] = useState<Icandidate[]>([]);
+  const [weekendGigs, setWeekendGigs] = useState<IcalendarGig[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [result, setResult] = useState<IbatchResult | null>(null);
   const [batchLoading, setBatchLoading] = useState(false);
@@ -423,6 +431,7 @@ export function AdminOutreach() {
     setError('');
     setResult(null);
     setNearUnavailable('');
+    setWeekendGigs([]);
     try {
       const trimmedPlace = nearPlace.trim();
       let resolvedNear: { radius: IcandidateRadius; placeLabel: string } | undefined;
@@ -431,12 +440,14 @@ export function AdminOutreach() {
         setRadiusInput(String(effectiveRadius));
         resolvedNear = await resolveNearFilter(trimmedPlace, effectiveRadius);
       }
+      // The backend needs dates with years; the display text stays for the emails.
+      const weekendRange = `${structuredDate} to ${weekendEndDate(structuredDate)}`;
       const data = resolvedNear
-        ? await outreachUtils.getCandidates(auth.token, targetDates.trim(), structuredDate, resolvedNear.radius)
-        : await outreachUtils.getCandidates(auth.token, targetDates.trim(), structuredDate);
+        ? await outreachUtils.getCandidates(auth.token, weekendRange, resolvedNear.radius)
+        : await outreachUtils.getCandidates(auth.token, weekendRange);
       
       // Filter candidates using our gig overlap rules before offering them to Josh
-      const availableCandidates = data.filter((cand) => {
+      const availableCandidates = data.candidates.filter((cand) => {
         const conflicts = checkWeekendGigs(cand.name, structuredDate);
         const exactMatch = conflicts.some((g) => {
           if (!g.datetime) return false;
@@ -450,6 +461,7 @@ export function AdminOutreach() {
       });
 
       setCandidates(availableCandidates);
+      setWeekendGigs(data.weekendGigs);
       const conflictFreeCandidates = availableCandidates.filter(
         (c) => checkWeekendGigs(c.name, structuredDate).length === 0,
       );
@@ -491,9 +503,7 @@ export function AdminOutreach() {
   const openDialog = async () => {
     if (selected.size === 0) { setError('Select at least one venue'); return; }
     if (!structuredDate || !targetDates.trim()) { setError('Select a weekend and target dates first'); return; }
-    const endDate = new Date(`${structuredDate}T00:00:00Z`);
-    endDate.setUTCDate(endDate.getUTCDate() + 2);
-    const end = endDate.toISOString().slice(0, 10);
+    const end = weekendEndDate(structuredDate);
     const batch: IbatchPayload = {
       venueIds: [...selected], targetDates: targetDates.trim(), bookingPeriod: bookingPeriod.trim() || undefined,
       targetWeekend: { start: structuredDate, end }, batchId: `${structuredDate}-to-${end}`,
@@ -562,6 +572,7 @@ export function AdminOutreach() {
       setResult(res);
       setDispatchComplete(true);
       setCandidates([]);
+      setWeekendGigs([]);
       setSelected(new Set());
       setAppliedNearFilter(null);
       setDialogOpen(false);
@@ -1692,6 +1703,12 @@ export function AdminOutreach() {
           {nearUnavailable && (
             <Alert severity="warning" sx={{ mb: 3 }} data-testid="outreach-near-unavailable">
               {nearUnavailable}
+            </Alert>
+          )}
+
+          {weekendGigs.length > 0 && (
+            <Alert severity="warning" sx={{ mb: 3 }} data-testid="outreach-weekend-gigs">
+              Already booked this weekend: {weekendGigs.map((gig) => describeWeekendGig(gig)).join('; ')}
             </Alert>
           )}
 
