@@ -80,6 +80,7 @@ jobs:
           path: coverage
       - run:
           name: Smoketest - clean install without devDependencies
+          no_output_timeout: 20m
           command: npm run smoketest
 
 workflows:
