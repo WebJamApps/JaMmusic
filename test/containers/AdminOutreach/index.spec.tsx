@@ -56,6 +56,7 @@ const candidates: Icandidate[] = [
   },
   { _id: 'c4', name: 'Venue D' },
 ];
+const lookup = (list: Icandidate[]) => ({ candidates: list, weekendGigs: [] });
 const okResult: IbatchResult = { requested: 2, sent: 2, skipped: [], records: [] };
 const previews: IpitchPreview[] = candidates.map(c => ({
   venueId: c._id, venueName: c.name, subject: `Subject ${c.name}`, body: `<p>Body ${c.name}</p>`,
@@ -107,7 +108,7 @@ describe('AdminOutreach', () => {
     window.scrollTo = vi.fn();
     outreachUtils.getAllowedAdminRoles = vi.fn(() => ['JaM-admin']) as unknown as typeof outreachUtils.getAllowedAdminRoles;
     outreachUtils.discoverPlace = vi.fn(() => Promise.resolve(null)) as unknown as typeof outreachUtils.discoverPlace;
-    outreachUtils.getCandidates = vi.fn(() => Promise.resolve(candidates)) as unknown as typeof outreachUtils.getCandidates;
+    outreachUtils.getCandidates = vi.fn(() => Promise.resolve(lookup(candidates))) as unknown as typeof outreachUtils.getCandidates;
     vi.stubGlobal('crypto', webcrypto);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
     outreachUtils.getVenueApproval = vi.fn().mockResolvedValue(null);
@@ -145,8 +146,171 @@ describe('AdminOutreach', () => {
     await renderPage();
     typeDates();
     await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
-    expect(outreachUtils.getCandidates).toHaveBeenCalledWith('tk', 'Aug 15-17', '2026-08-15');
+    expect(outreachUtils.getCandidates).toHaveBeenCalledWith('tk', '2026-08-15 to 2026-08-17');
     expect(screen.getByTestId('outreach-candidates').textContent).toContain('4 of 4');
+  });
+
+  it('looks venues up by ISO weekend range while previews keep the display dates', async () => {
+    await renderPage();
+    typeDates();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(outreachUtils.getCandidates).toHaveBeenCalledWith('tk', '2026-08-15 to 2026-08-17');
+    expect(getInput('outreach-target-dates')).toHaveValue('Aug 15-17');
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-open-dialog')); });
+    expect(vi.mocked(outreachUtils.getPreview).mock.calls[0][2]).toBe('Aug 15-17');
+  });
+
+  it('warns about gigs already booked that weekend without blocking selection', async () => {
+    outreachUtils.getCandidates = vi.fn().mockResolvedValue({
+      candidates,
+      weekendGigs: [
+        { datetime: '2026-08-15T22:00:00.000Z', venue: '<a href="https://example.com">Booked &amp; Brewed</a>' },
+        { datetime: '2026-08-16T18:00:00.000Z', venue: 'Second Stage' },
+      ],
+    });
+    await renderPage();
+    typeDates();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.getByTestId('outreach-weekend-gigs').textContent).toBe(
+      'Already booked this weekend: Sat, Aug 15, 2026 at Booked & Brewed; Sun, Aug 16, 2026 at Second Stage',
+    );
+    expect(screen.getByTestId('outreach-candidates').textContent).toContain('4 of 4');
+    expect(screen.getByTestId('outreach-open-dialog')).toBeEnabled();
+  });
+
+  it('shows the weekend warning even when no venue is eligible', async () => {
+    outreachUtils.getCandidates = vi.fn().mockResolvedValue({
+      candidates: [], weekendGigs: [{ datetime: '2026-08-15T22:00:00.000Z', venue: 'Second Stage' }],
+    });
+    await renderPage();
+    typeDates();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.getByTestId('outreach-weekend-gigs')).toHaveTextContent('Second Stage');
+  });
+
+  it('hides the weekend warning when nothing is booked, and drops a stale one when a lookup fails', async () => {
+    outreachUtils.getCandidates = vi.fn()
+      .mockResolvedValueOnce(lookup(candidates))
+      .mockResolvedValueOnce({ candidates, weekendGigs: [{ venue: 'Second Stage' }] })
+      .mockRejectedValueOnce(new Error('load fail'));
+    await renderPage();
+    typeDates();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.queryByTestId('outreach-weekend-gigs')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.getByTestId('outreach-weekend-gigs')).toHaveTextContent('Second Stage');
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.queryByTestId('outreach-weekend-gigs')).toBeNull();
+  });
+
+  it('warns about a last-day gig the lookup leaves out, without listing any gig twice', async () => {
+    const friday = { _id: 'g1', datetime: '2026-08-15T22:00:00.000Z', venue: 'First Stage' };
+    const lastDay = { _id: 'g2', datetime: '2026-08-17T19:30:00.000Z', venue: 'Sunday Stage' };
+    const later = { _id: 'g3', datetime: '2026-08-18T19:30:00.000Z', venue: 'Next Week' };
+    global.fetch = vi.fn().mockImplementation((url: string) => Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve(url.includes('/gig') ? [later, lastDay, friday] : []),
+    }));
+    outreachUtils.getCandidates = vi.fn().mockResolvedValue({ candidates, weekendGigs: [friday] });
+    await renderPage();
+    typeDates();
+    expect(screen.queryByTestId('outreach-weekend-gigs')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.getByTestId('outreach-weekend-gigs').textContent).toBe(
+      'Already booked this weekend: Sat, Aug 15, 2026 at First Stage; Mon, Aug 17, 2026 at Sunday Stage',
+    );
+  });
+
+  it.each(['error status', 'network error'])('says the calendar is unavailable after an %s, then retries it', async (kind) => {
+    const lastDay = { _id: 'g2', datetime: '2026-08-17T19:30:00.000Z', venue: 'Venue A' };
+    let calendarUp = false;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/gig') && !calendarUp) {
+        return kind === 'network error'
+          ? Promise.reject(new Error('offline'))
+          : Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(url.includes('/gig') ? [lastDay] : []) });
+    });
+    await renderPage();
+    typeDates();
+    expect(screen.queryByTestId('outreach-calendar-unavailable')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.getByTestId('outreach-calendar-unavailable')).toHaveTextContent('Could not load the gig calendar');
+    expect(screen.queryByTestId('outreach-weekend-gigs')).toBeNull();
+    expect(screen.getByTestId('outreach-candidates').textContent).toContain('4 of 4');
+
+    calendarUp = true;
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.queryByTestId('outreach-calendar-unavailable')).toBeNull();
+    expect(screen.getByTestId('outreach-weekend-gigs')).toHaveTextContent('Venue A');
+    // The retried calendar also drops the venue booked on the last day.
+    expect(screen.getByTestId('outreach-candidates').textContent).toContain('3 of 3');
+  });
+
+  it('keeps the calendar error when the first calendar request answers after the lookup', async () => {
+    const lastDay = { _id: 'g2', datetime: '2026-08-17T19:30:00.000Z', venue: 'Venue A' };
+    const answer = { ok: true, json: () => Promise.resolve([lastDay]) };
+    let answerFirst = () => { /* set by the first calendar request */ };
+    let gigCalls = 0;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (!url.includes('/gig')) return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+      gigCalls += 1;
+      if (gigCalls === 1) return new Promise((resolve) => { answerFirst = () => resolve(answer); });
+      return gigCalls === 2
+        ? Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) })
+        : Promise.resolve(answer);
+    });
+    await renderPage();
+    typeDates();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.getByTestId('outreach-calendar-unavailable')).toBeInTheDocument();
+
+    await act(async () => { answerFirst(); });
+    expect(screen.getByTestId('outreach-weekend-gigs')).toHaveTextContent('Venue A');
+    // The listed venues were never checked against this calendar, so the error stays.
+    expect(screen.getByTestId('outreach-calendar-unavailable')).toBeInTheDocument();
+    expect(screen.getByTestId('outreach-candidates').textContent).toContain('4 of 4');
+
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.queryByTestId('outreach-calendar-unavailable')).toBeNull();
+    expect(screen.getByTestId('outreach-candidates').textContent).toContain('3 of 3');
+  });
+
+  it.each(['2026-08-22', ''])('drops the venues and warning when the weekend changes to "%s"', async (next) => {
+    outreachUtils.getCandidates = vi.fn().mockResolvedValue({
+      candidates, weekendGigs: [{ datetime: '2026-08-15T22:00:00.000Z', venue: 'Second Stage' }],
+    });
+    await renderPage();
+    typeDates();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.getByTestId('outreach-candidates')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Weekend (eligibility)'), { target: { value: next } });
+    });
+    expect(screen.queryByTestId('outreach-weekend-gigs')).toBeNull();
+    expect(screen.queryByTestId('outreach-candidates')).toBeNull();
+    expect(screen.queryByTestId('outreach-open-dialog')).toBeNull();
+  });
+
+  it.each(['answer', 'failure'])('ignores a late %s for a weekend that is no longer picked', async (outcome) => {
+    let settle = () => { /* set by the lookup */ };
+    outreachUtils.getCandidates = vi.fn().mockImplementation(() => new Promise((resolve, reject) => {
+      settle = () => (outcome === 'answer'
+        ? resolve({ candidates, weekendGigs: [{ venue: 'Second Stage' }] })
+        : reject(new Error('stale load fail')));
+    }));
+    await renderPage();
+    typeDates();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Weekend (eligibility)'), { target: { value: '2026-08-22' } });
+    });
+    expect(screen.getByTestId('outreach-load')).toBeEnabled();
+    await act(async () => { settle(); });
+    expect(screen.queryByTestId('outreach-weekend-gigs')).toBeNull();
+    expect(screen.queryByTestId('outreach-candidates')).toBeNull();
+    expect(screen.queryByText('stale load fail')).toBeNull();
   });
 
   it('toggling a candidate reduces the selection count', async () => {
@@ -255,7 +419,7 @@ describe('AdminOutreach', () => {
       },
       ...candidates.slice(1),
     ];
-    outreachUtils.getCandidates = vi.fn().mockResolvedValue(candidatesWithPitched);
+    outreachUtils.getCandidates = vi.fn().mockResolvedValue(lookup(candidatesWithPitched));
     outreachUtils.getPreview = vi.fn((_token, venueIds, _dates, _period, custom) => {
       if (custom?.customIntro) {
         return Promise.resolve([{
@@ -1669,8 +1833,8 @@ describe('AdminOutreach', () => {
     it('resolves place via discoverPlace, keeps position, passes lat/lng/radiusMiles, and clears geo params when emptied', async () => {
       const lynchburgPos = { lat: 37.4138, lng: -79.1422, displayName: 'Lynchburg, Virginia' };
       outreachUtils.discoverPlace = vi.fn().mockResolvedValue(lynchburgPos) as unknown as typeof outreachUtils.discoverPlace;
-      outreachUtils.getCandidates = vi.fn((_tok, _td, _ef, radius) => (
-        Promise.resolve(radius ? [candidates[0]] : candidates)
+      outreachUtils.getCandidates = vi.fn((_tok, _td, radius) => (
+        Promise.resolve(lookup(radius ? [candidates[0]] : candidates))
       )) as unknown as typeof outreachUtils.getCandidates;
 
       await renderPage();
@@ -1686,7 +1850,7 @@ describe('AdminOutreach', () => {
 
       expect(outreachUtils.discoverPlace).toHaveBeenCalledTimes(1);
       expect(outreachUtils.discoverPlace).toHaveBeenCalledWith('tk', 'Lynchburg, VA');
-      expect(outreachUtils.getCandidates).toHaveBeenCalledWith('tk', 'Aug 15-17', '2026-08-15', {
+      expect(outreachUtils.getCandidates).toHaveBeenCalledWith('tk', '2026-08-15 to 2026-08-17', {
         lat: 37.4138,
         lng: -79.1422,
         radiusMiles: 40,
@@ -1703,7 +1867,7 @@ describe('AdminOutreach', () => {
       // Changing radius only reuses the kept coordinates without re-calling discoverPlace
       await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
       expect(outreachUtils.discoverPlace).toHaveBeenCalledTimes(1);
-      expect(outreachUtils.getCandidates).toHaveBeenLastCalledWith('tk', 'Aug 15-17', '2026-08-15', {
+      expect(outreachUtils.getCandidates).toHaveBeenLastCalledWith('tk', '2026-08-15 to 2026-08-17', {
         lat: 37.4138,
         lng: -79.1422,
         radiusMiles: 60,
@@ -1715,7 +1879,7 @@ describe('AdminOutreach', () => {
       expect(nearInput).toHaveValue('');
       expect(screen.getByTestId('outreach-near-resolved')).toHaveTextContent('Filtering within 60 mi of Lynchburg, Virginia');
       await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
-      expect(outreachUtils.getCandidates).toHaveBeenLastCalledWith('tk', 'Aug 15-17', '2026-08-15');
+      expect(outreachUtils.getCandidates).toHaveBeenLastCalledWith('tk', '2026-08-15 to 2026-08-17');
       expect(screen.queryByTestId('outreach-near-resolved')).toBeNull();
       expect(screen.getByTestId('outreach-candidates')).toHaveTextContent('4 of 4');
     });
@@ -1751,7 +1915,7 @@ describe('AdminOutreach', () => {
         fireEvent.change(getInput('outreach-near-radius'), { target: { value: '2' } });
       });
       await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
-      expect(outreachUtils.getCandidates).toHaveBeenLastCalledWith('tk', 'Aug 15-17', '2026-08-15', {
+      expect(outreachUtils.getCandidates).toHaveBeenLastCalledWith('tk', '2026-08-15 to 2026-08-17', {
         lat: 37.4138,
         lng: -79.1422,
         radiusMiles: 5,
@@ -1761,7 +1925,7 @@ describe('AdminOutreach', () => {
         fireEvent.change(getInput('outreach-near-radius'), { target: { value: '150' } });
       });
       await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
-      expect(outreachUtils.getCandidates).toHaveBeenLastCalledWith('tk', 'Aug 15-17', '2026-08-15', {
+      expect(outreachUtils.getCandidates).toHaveBeenLastCalledWith('tk', '2026-08-15 to 2026-08-17', {
         lat: 37.4138,
         lng: -79.1422,
         radiusMiles: 100,
@@ -1780,7 +1944,7 @@ describe('AdminOutreach', () => {
       });
       await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
 
-      expect(outreachUtils.getCandidates).toHaveBeenCalledWith('tk', 'Aug 15-17', '2026-08-15');
+      expect(outreachUtils.getCandidates).toHaveBeenCalledWith('tk', '2026-08-15 to 2026-08-17');
       expect(screen.getByTestId('outreach-near-unavailable')).toHaveTextContent('Near filter is unavailable');
       expect(screen.getByTestId('outreach-candidates')).toHaveTextContent('4 of 4');
       expect(nearInput).toHaveValue('Nowhereville, ZZ');
@@ -1798,7 +1962,7 @@ describe('AdminOutreach', () => {
       });
       await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
 
-      expect(outreachUtils.getCandidates).toHaveBeenCalledWith('tk', 'Aug 15-17', '2026-08-15');
+      expect(outreachUtils.getCandidates).toHaveBeenCalledWith('tk', '2026-08-15 to 2026-08-17');
       expect(screen.getByTestId('outreach-near-unavailable')).toHaveTextContent('Near filter is unavailable');
       expect(screen.getByTestId('outreach-near-unavailable')).toHaveTextContent('Nominatim unreachable');
       expect(screen.getByTestId('outreach-candidates')).toHaveTextContent('4 of 4');

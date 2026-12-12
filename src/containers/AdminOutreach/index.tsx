@@ -25,7 +25,8 @@ import outreachUtils, {
   type IcalendarGig, dispatchApprovedBatch, hasCompletePreviews, clampRadiusMiles,
   DEFAULT_RADIUS_MILES, MIN_RADIUS_MILES, MAX_RADIUS_MILES, formatLocalYmd,
   resolveInitialTargetWeekend, resolveOutreachWeekendRange, resolveReportWeekendRange,
-  getReplyTargetWeekendKey, isWeekendActive,
+  getReplyTargetWeekendKey, isWeekendActive, describeWeekendGig, mergeWeekendGigs,
+  resolveGigDateYmd,
 } from './outreach.utils';
 import { OutreachDialog } from './OutreachDialog';
 
@@ -75,6 +76,13 @@ function deriveDisplayDate(dateStr: string): string {
     return `${startMonth} ${startDay}-${endDay}`;
   }
   return `${startMonth} ${startDay} to ${endMonth} ${endDay}`;
+}
+
+// A target weekend runs from the picked start date through two days later.
+function weekendEndDate(start: string): string {
+  const end = new Date(`${start}T00:00:00Z`);
+  end.setUTCDate(end.getUTCDate() + 2);
+  return end.toISOString().slice(0, 10);
 }
 
 function candidateLabel(c: Icandidate): string {
@@ -141,6 +149,10 @@ export function AdminOutreach() {
   } | null>(null);
   const [nearUnavailable, setNearUnavailable] = useState('');
   const [candidates, setCandidates] = useState<Icandidate[]>([]);
+  // What the last lookup answered for the picked weekend; null until one has.
+  const [lookupGigs, setLookupGigs] = useState<IcalendarGig[] | null>(null);
+  // Changing the weekend makes an unanswered lookup's answer out of date.
+  const lookupVersion = useRef(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [result, setResult] = useState<IbatchResult | null>(null);
   const [batchLoading, setBatchLoading] = useState(false);
@@ -158,6 +170,11 @@ export function AdminOutreach() {
   const reviewVersion = useRef(0);
   const sendInFlight = useRef(false);
   const [existingGigs, setExistingGigs] = useState<IcalendarGig[]>([]);
+  // False until the calendar has loaded once; an empty list before then means unknown.
+  const [calendarLoaded, setCalendarLoaded] = useState(false);
+  // True when the last lookup filtered and selected venues without the calendar.
+  // A calendar that arrives later does not redo that, so the error stays.
+  const [lookupLackedCalendar, setLookupLackedCalendar] = useState(false);
 
   // Sentiment colors configuration
   const sentimentColors: Record<string, { label: string; color: 'success' | 'error' | 'primary' | 'default' }> = {
@@ -208,17 +225,19 @@ export function AdminOutreach() {
     }
   }, [auth.token]);
 
-  const loadGigs = useCallback(async () => {
+  const loadGigs = useCallback(async (): Promise<IcalendarGig[] | null> => {
     try {
       const res = await customFetch(`${process.env.BackendUrl}/gig?artist=jammusic`, {
         headers: { Authorization: `Bearer ${auth.token}` },
       });
-      if (res.ok) {
-        const data = await res.json();
-        setExistingGigs(data);
-      }
+      if (!res.ok) return null;
+      const data = await res.json() as IcalendarGig[];
+      setExistingGigs(data);
+      setCalendarLoaded(true);
+      return data;
     } catch (err) {
       console.error('Failed to load gigs:', err);
+      return null;
     }
   }, [auth.token]);
 
@@ -244,8 +263,8 @@ export function AdminOutreach() {
   }, [isAuthorized, loadAllData, loadGigs, loadReports]);
 
   // Check if venue has conflicting booked gig on the target weekend or +/- 2 months
-  const checkWeekendGigs = (venueName: string, dateStr: string) => {
-    if (!dateStr || !venueName || existingGigs.length === 0) return [];
+  const checkWeekendGigs = (venueName: string, dateStr: string, gigs = existingGigs) => {
+    if (!dateStr || !venueName || gigs.length === 0) return [];
     const targetDate = new Date(`${dateStr}T00:00:00`);
     const startWindow = new Date(targetDate);
     startWindow.setMonth(startWindow.getMonth() - 2);
@@ -253,7 +272,7 @@ export function AdminOutreach() {
     endWindow.setMonth(endWindow.getMonth() + 2);
 
     const lowercaseName = venueName.toLowerCase().trim();
-    return existingGigs.filter((g) => {
+    return gigs.filter((g) => {
       if (!g.datetime || !g.venue) return false;
       const gigDate = new Date(g.datetime);
       if (gigDate < startWindow || gigDate > endWindow) return false;
@@ -416,6 +435,15 @@ export function AdminOutreach() {
   };
 
   // Batch Outreach candidates
+  const clearLookup = () => {
+    lookupVersion.current += 1;
+    setCandidates([]);
+    setLookupGigs(null);
+    setSelected(new Set());
+    setAppliedNearFilter(null);
+    setBatchLoading(false);
+  };
+
   const loadCandidates = async () => {
     if (!structuredDate.trim()) { setError('Select a weekend date first'); return; }
     if (!targetDates.trim()) { setError('Enter target dates first'); return; }
@@ -423,6 +451,9 @@ export function AdminOutreach() {
     setError('');
     setResult(null);
     setNearUnavailable('');
+    setLookupGigs(null);
+    lookupVersion.current += 1;
+    const version = lookupVersion.current;
     try {
       const trimmedPlace = nearPlace.trim();
       let resolvedNear: { radius: IcandidateRadius; placeLabel: string } | undefined;
@@ -431,27 +462,31 @@ export function AdminOutreach() {
         setRadiusInput(String(effectiveRadius));
         resolvedNear = await resolveNearFilter(trimmedPlace, effectiveRadius);
       }
+      // The last-day warning needs the calendar, so a failed load is tried again.
+      const loaded = calendarLoaded ? existingGigs : await loadGigs();
+      const calendar = loaded ?? [];
+      // The backend needs dates with years; the display text stays for the emails.
+      const weekendRange = `${structuredDate} to ${weekendEndDate(structuredDate)}`;
       const data = resolvedNear
-        ? await outreachUtils.getCandidates(auth.token, targetDates.trim(), structuredDate, resolvedNear.radius)
-        : await outreachUtils.getCandidates(auth.token, targetDates.trim(), structuredDate);
-      
+        ? await outreachUtils.getCandidates(auth.token, weekendRange, resolvedNear.radius)
+        : await outreachUtils.getCandidates(auth.token, weekendRange);
+      if (lookupVersion.current !== version) return;
       // Filter candidates using our gig overlap rules before offering them to Josh
-      const availableCandidates = data.filter((cand) => {
-        const conflicts = checkWeekendGigs(cand.name, structuredDate);
+      const availableCandidates = data.candidates.filter((cand) => {
+        const conflicts = checkWeekendGigs(cand.name, structuredDate, calendar);
+        // Calendar days, so a gig at any hour of the last day counts.
         const exactMatch = conflicts.some((g) => {
-          if (!g.datetime) return false;
-          const start = new Date(`${structuredDate}T00:00:00`);
-          const end = new Date(start);
-          end.setDate(start.getDate() + 2);
-          const gDate = new Date(g.datetime);
-          return gDate >= start && gDate <= end;
+          const ymd = resolveGigDateYmd(g, venuesMap);
+          return ymd !== null && ymd >= structuredDate && ymd <= weekendEndDate(structuredDate);
         });
         return !exactMatch;
       });
 
       setCandidates(availableCandidates);
+      setLookupGigs(data.weekendGigs);
+      setLookupLackedCalendar(loaded === null);
       const conflictFreeCandidates = availableCandidates.filter(
-        (c) => checkWeekendGigs(c.name, structuredDate).length === 0,
+        (c) => checkWeekendGigs(c.name, structuredDate, calendar).length === 0,
       );
       setSelected(new Set(conflictFreeCandidates.map((c) => c._id)));
       setAppliedNearFilter(
@@ -460,9 +495,9 @@ export function AdminOutreach() {
           : null,
       );
     } catch (e) {
-      setError((e as { message?: string }).message || 'Failed to load candidates');
+      if (lookupVersion.current === version) setError((e as { message?: string }).message || 'Failed to load candidates');
     } finally {
-      setBatchLoading(false);
+      if (lookupVersion.current === version) setBatchLoading(false);
     }
   };
 
@@ -491,9 +526,7 @@ export function AdminOutreach() {
   const openDialog = async () => {
     if (selected.size === 0) { setError('Select at least one venue'); return; }
     if (!structuredDate || !targetDates.trim()) { setError('Select a weekend and target dates first'); return; }
-    const endDate = new Date(`${structuredDate}T00:00:00Z`);
-    endDate.setUTCDate(endDate.getUTCDate() + 2);
-    const end = endDate.toISOString().slice(0, 10);
+    const end = weekendEndDate(structuredDate);
     const batch: IbatchPayload = {
       venueIds: [...selected], targetDates: targetDates.trim(), bookingPeriod: bookingPeriod.trim() || undefined,
       targetWeekend: { start: structuredDate, end }, batchId: `${structuredDate}-to-${end}`,
@@ -561,9 +594,7 @@ export function AdminOutreach() {
       const res = await dispatchApprovedBatch(auth.token, batchToSend, previews, setResult);
       setResult(res);
       setDispatchComplete(true);
-      setCandidates([]);
-      setSelected(new Set());
-      setAppliedNearFilter(null);
+      clearLookup();
       setDialogOpen(false);
       await loadAllData();
     } catch (e) {
@@ -581,6 +612,10 @@ export function AdminOutreach() {
     reviewVersion.current += 1;
     setDialogOpen(false);
   };
+
+  const weekendGigs = lookupGigs && structuredDate
+    ? mergeWeekendGigs(lookupGigs, existingGigs, { start: structuredDate, end: weekendEndDate(structuredDate) }, venuesMap)
+    : [];
 
   if (!isAuthorized) {
     return (
@@ -1414,6 +1449,7 @@ export function AdminOutreach() {
                             size="small"
                             onClick={() => {
                               // Automatically load candidates and pre-populate batch form
+                              clearLookup();
                               setStructuredDate(new Date().toISOString().split('T')[0]);
                               setSearch('');
                               // Scroll down to batch outreach
@@ -1585,6 +1621,7 @@ export function AdminOutreach() {
               value={structuredDate ? new Date(`${structuredDate}T00:00:00`) : null}
               onChange={(newDate: Date | null) => {
                 if (!newDate) {
+                  clearLookup();
                   setStructuredDate('');
                   setBookingPeriod('');
                   setTargetDates('');
@@ -1594,6 +1631,7 @@ export function AdminOutreach() {
                 const month = String(newDate.getMonth() + 1).padStart(2, '0');
                 const day = String(newDate.getDate()).padStart(2, '0');
                 const val = `${year}-${month}-${day}`;
+                if (val !== structuredDate) clearLookup();
                 setStructuredDate(val);
                 setBookingPeriod(deriveSeason(val));
                 setTargetDates(deriveDisplayDate(val));
@@ -1692,6 +1730,19 @@ export function AdminOutreach() {
           {nearUnavailable && (
             <Alert severity="warning" sx={{ mb: 3 }} data-testid="outreach-near-unavailable">
               {nearUnavailable}
+            </Alert>
+          )}
+
+          {lookupGigs && lookupLackedCalendar && (
+            <Alert severity="error" sx={{ mb: 3 }} data-testid="outreach-calendar-unavailable">
+              Could not load the gig calendar for this search, so booked venues may still be listed or
+              selected. Press Find Eligible Venues to try again.
+            </Alert>
+          )}
+
+          {weekendGigs.length > 0 && (
+            <Alert severity="warning" sx={{ mb: 3 }} data-testid="outreach-weekend-gigs">
+              Already booked this weekend: {weekendGigs.map((gig) => describeWeekendGig(gig)).join('; ')}
             </Alert>
           )}
 
