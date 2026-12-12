@@ -7,6 +7,7 @@ export async function fixture(page: Page, lookup: {
   suggestions?: unknown;
   holdOldSearch?: Promise<void>;
   noLocation?: boolean;
+  gigs?: Record<string, unknown>[];
 } = {}) {
   const appOrigin = new URL(process.env.BASE_URL || 'http://localhost:7878').origin;
   const reads: { url: URL; authorization?: string }[] = [];
@@ -86,7 +87,7 @@ export async function fixture(page: Page, lookup: {
       } else if (packet.event === '#subscribe') {
         socket.send(JSON.stringify({ rid: packet.cid }));
       } else if (packet.event === 'initial message') {
-        socket.send(JSON.stringify({ event: 'allGigs', data: [{
+        socket.send(JSON.stringify({ event: 'allGigs', data: lookup.gigs ?? [{
           _id: 'gig1', datetime: '2099-10-20T19:00:00.000Z', venue: 'Extra detail', tickets: '', venueId: active,
         }] }));
         socket.send(JSON.stringify({ event: 'allPics', data: [] }));

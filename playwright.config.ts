@@ -30,9 +30,11 @@ export default defineConfig({
     trace: 'on-first-retry',
   },
   webServer: {
-    command: 'npm run build && npm run preview -- --port 7878',
-    url: 'http://localhost:7878',
-    reuseExistingServer: !process.env.CI,
+    // Always serve this checkout's build. --strictPort fails the run if port 7878
+    // is taken, and waiting on our own server's output (not on the URL) means a
+    // server from another checkout is never mistaken for ours.
+    command: 'npm run build && npm run preview -- --port 7878 --strictPort',
+    wait: { stdout: /Local:\s+http:\/\/localhost:7878/ },
     timeout: 120_000,
     stdout: 'ignore',
     stderr: 'pipe',
@@ -40,6 +42,8 @@ export default defineConfig({
       BackendUrl: process.env.BackendUrl || 'http://localhost:7000',
       ALLOW_LOCALHOST_BACKEND: 'true',
       userRoles: getE2EUserRoles(),
+      // Without a client ID, Google's sign-in script throws and the page crashes.
+      GoogleClientId: process.env.GoogleClientId || 'e2e-dummy-google-client-id',
       GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY || 'e2e-dummy-google-maps-api-key',
     },
   },
