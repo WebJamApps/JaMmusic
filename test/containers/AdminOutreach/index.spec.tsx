@@ -221,6 +221,33 @@ describe('AdminOutreach', () => {
     );
   });
 
+  it.each(['error status', 'network error'])('says the calendar is unavailable after an %s, then retries it', async (kind) => {
+    const lastDay = { _id: 'g2', datetime: '2026-08-17T19:30:00.000Z', venue: 'Venue A' };
+    let calendarUp = false;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/gig') && !calendarUp) {
+        return kind === 'network error'
+          ? Promise.reject(new Error('offline'))
+          : Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(url.includes('/gig') ? [lastDay] : []) });
+    });
+    await renderPage();
+    typeDates();
+    expect(screen.queryByTestId('outreach-calendar-unavailable')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.getByTestId('outreach-calendar-unavailable')).toHaveTextContent('Could not load the gig calendar');
+    expect(screen.queryByTestId('outreach-weekend-gigs')).toBeNull();
+    expect(screen.getByTestId('outreach-candidates').textContent).toContain('4 of 4');
+
+    calendarUp = true;
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.queryByTestId('outreach-calendar-unavailable')).toBeNull();
+    expect(screen.getByTestId('outreach-weekend-gigs')).toHaveTextContent('Venue A');
+    // The retried calendar also leaves the venue booked that weekend unselected.
+    expect(screen.getByTestId('outreach-candidates').textContent).toContain('3 of 4 venues selected');
+  });
+
   it.each(['2026-08-22', ''])('drops the venues and warning when the weekend changes to "%s"', async (next) => {
     outreachUtils.getCandidates = vi.fn().mockResolvedValue({
       candidates, weekendGigs: [{ datetime: '2026-08-15T22:00:00.000Z', venue: 'Second Stage' }],

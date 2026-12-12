@@ -169,6 +169,8 @@ export function AdminOutreach() {
   const reviewVersion = useRef(0);
   const sendInFlight = useRef(false);
   const [existingGigs, setExistingGigs] = useState<IcalendarGig[]>([]);
+  // False until the calendar has loaded once; an empty list before then means unknown.
+  const [calendarLoaded, setCalendarLoaded] = useState(false);
 
   // Sentiment colors configuration
   const sentimentColors: Record<string, { label: string; color: 'success' | 'error' | 'primary' | 'default' }> = {
@@ -219,17 +221,19 @@ export function AdminOutreach() {
     }
   }, [auth.token]);
 
-  const loadGigs = useCallback(async () => {
+  const loadGigs = useCallback(async (): Promise<IcalendarGig[] | null> => {
     try {
       const res = await customFetch(`${process.env.BackendUrl}/gig?artist=jammusic`, {
         headers: { Authorization: `Bearer ${auth.token}` },
       });
-      if (res.ok) {
-        const data = await res.json();
-        setExistingGigs(data);
-      }
+      if (!res.ok) return null;
+      const data = await res.json() as IcalendarGig[];
+      setExistingGigs(data);
+      setCalendarLoaded(true);
+      return data;
     } catch (err) {
       console.error('Failed to load gigs:', err);
+      return null;
     }
   }, [auth.token]);
 
@@ -255,8 +259,8 @@ export function AdminOutreach() {
   }, [isAuthorized, loadAllData, loadGigs, loadReports]);
 
   // Check if venue has conflicting booked gig on the target weekend or +/- 2 months
-  const checkWeekendGigs = (venueName: string, dateStr: string) => {
-    if (!dateStr || !venueName || existingGigs.length === 0) return [];
+  const checkWeekendGigs = (venueName: string, dateStr: string, gigs = existingGigs) => {
+    if (!dateStr || !venueName || gigs.length === 0) return [];
     const targetDate = new Date(`${dateStr}T00:00:00`);
     const startWindow = new Date(targetDate);
     startWindow.setMonth(startWindow.getMonth() - 2);
@@ -264,7 +268,7 @@ export function AdminOutreach() {
     endWindow.setMonth(endWindow.getMonth() + 2);
 
     const lowercaseName = venueName.toLowerCase().trim();
-    return existingGigs.filter((g) => {
+    return gigs.filter((g) => {
       if (!g.datetime || !g.venue) return false;
       const gigDate = new Date(g.datetime);
       if (gigDate < startWindow || gigDate > endWindow) return false;
@@ -454,6 +458,8 @@ export function AdminOutreach() {
         setRadiusInput(String(effectiveRadius));
         resolvedNear = await resolveNearFilter(trimmedPlace, effectiveRadius);
       }
+      // The last-day warning needs the calendar, so a failed load is tried again.
+      const calendar = calendarLoaded ? existingGigs : (await loadGigs()) ?? [];
       // The backend needs dates with years; the display text stays for the emails.
       const weekendRange = `${structuredDate} to ${weekendEndDate(structuredDate)}`;
       const data = resolvedNear
@@ -462,7 +468,7 @@ export function AdminOutreach() {
       if (lookupVersion.current !== version) return;
       // Filter candidates using our gig overlap rules before offering them to Josh
       const availableCandidates = data.candidates.filter((cand) => {
-        const conflicts = checkWeekendGigs(cand.name, structuredDate);
+        const conflicts = checkWeekendGigs(cand.name, structuredDate, calendar);
         const exactMatch = conflicts.some((g) => {
           if (!g.datetime) return false;
           const start = new Date(`${structuredDate}T00:00:00`);
@@ -477,7 +483,7 @@ export function AdminOutreach() {
       setCandidates(availableCandidates);
       setLookupGigs(data.weekendGigs);
       const conflictFreeCandidates = availableCandidates.filter(
-        (c) => checkWeekendGigs(c.name, structuredDate).length === 0,
+        (c) => checkWeekendGigs(c.name, structuredDate, calendar).length === 0,
       );
       setSelected(new Set(conflictFreeCandidates.map((c) => c._id)));
       setAppliedNearFilter(
@@ -1721,6 +1727,13 @@ export function AdminOutreach() {
           {nearUnavailable && (
             <Alert severity="warning" sx={{ mb: 3 }} data-testid="outreach-near-unavailable">
               {nearUnavailable}
+            </Alert>
+          )}
+
+          {lookupGigs && !calendarLoaded && (
+            <Alert severity="error" sx={{ mb: 3 }} data-testid="outreach-calendar-unavailable">
+              Could not load the gig calendar, so a gig booked on the last day of this weekend may be
+              missing here. Press Find Eligible Venues to try again.
             </Alert>
           )}
 
