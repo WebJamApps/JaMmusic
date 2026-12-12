@@ -338,6 +338,25 @@ export function resolveGigDateYmd(
   return formatVenueDateYMD(dt, gig.usState, venueUsState);
 }
 
+// The lookup's booked gigs plus any calendar gig on those days. The backend
+// ends the weekend at midnight UTC as its last day begins, so it leaves out a
+// gig later that day (JaMmusic#1478).
+export function mergeWeekendGigs(
+  fromLookup: IcalendarGig[],
+  calendar: IcalendarGig[],
+  range: IweekendRange,
+  venuesMap?: Record<string, { usState?: string }>,
+): IcalendarGig[] {
+  const keyOf = (gig: IcalendarGig) => String(gig._id ?? gig.id ?? `${String(gig.datetime)}|${gig.venue}`);
+  const listed = new Set(fromLookup.map((gig) => keyOf(gig)));
+  const missed = calendar.filter((gig) => {
+    const ymd = resolveGigDateYmd(gig, venuesMap);
+    return ymd !== null && ymd >= range.start && ymd <= range.end && !listed.has(keyOf(gig));
+  });
+  return [...fromLookup, ...missed]
+    .sort((a, b) => new Date(a.datetime ?? 0).getTime() - new Date(b.datetime ?? 0).getTime());
+}
+
 export function rangesOverlap(a: IweekendRange, b: IweekendRange): boolean {
   return a.start <= b.end && b.start <= a.end;
 }

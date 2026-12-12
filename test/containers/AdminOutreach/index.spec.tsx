@@ -203,6 +203,60 @@ describe('AdminOutreach', () => {
     expect(screen.queryByTestId('outreach-weekend-gigs')).toBeNull();
   });
 
+  it('warns about a last-day gig the lookup leaves out, without listing any gig twice', async () => {
+    const friday = { _id: 'g1', datetime: '2026-08-15T22:00:00.000Z', venue: 'First Stage' };
+    const lastDay = { _id: 'g2', datetime: '2026-08-17T19:30:00.000Z', venue: 'Sunday Stage' };
+    const later = { _id: 'g3', datetime: '2026-08-18T19:30:00.000Z', venue: 'Next Week' };
+    global.fetch = vi.fn().mockImplementation((url: string) => Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve(url.includes('/gig') ? [later, lastDay, friday] : []),
+    }));
+    outreachUtils.getCandidates = vi.fn().mockResolvedValue({ candidates, weekendGigs: [friday] });
+    await renderPage();
+    typeDates();
+    expect(screen.queryByTestId('outreach-weekend-gigs')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.getByTestId('outreach-weekend-gigs').textContent).toBe(
+      'Already booked this weekend: Sat, Aug 15, 2026 at First Stage; Mon, Aug 17, 2026 at Sunday Stage',
+    );
+  });
+
+  it.each(['2026-08-22', ''])('drops the venues and warning when the weekend changes to "%s"', async (next) => {
+    outreachUtils.getCandidates = vi.fn().mockResolvedValue({
+      candidates, weekendGigs: [{ datetime: '2026-08-15T22:00:00.000Z', venue: 'Second Stage' }],
+    });
+    await renderPage();
+    typeDates();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.getByTestId('outreach-candidates')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Weekend (eligibility)'), { target: { value: next } });
+    });
+    expect(screen.queryByTestId('outreach-weekend-gigs')).toBeNull();
+    expect(screen.queryByTestId('outreach-candidates')).toBeNull();
+    expect(screen.queryByTestId('outreach-open-dialog')).toBeNull();
+  });
+
+  it.each(['answer', 'failure'])('ignores a late %s for a weekend that is no longer picked', async (outcome) => {
+    let settle = () => { /* set by the lookup */ };
+    outreachUtils.getCandidates = vi.fn().mockImplementation(() => new Promise((resolve, reject) => {
+      settle = () => (outcome === 'answer'
+        ? resolve({ candidates, weekendGigs: [{ venue: 'Second Stage' }] })
+        : reject(new Error('stale load fail')));
+    }));
+    await renderPage();
+    typeDates();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Weekend (eligibility)'), { target: { value: '2026-08-22' } });
+    });
+    expect(screen.getByTestId('outreach-load')).toBeEnabled();
+    await act(async () => { settle(); });
+    expect(screen.queryByTestId('outreach-weekend-gigs')).toBeNull();
+    expect(screen.queryByTestId('outreach-candidates')).toBeNull();
+    expect(screen.queryByText('stale load fail')).toBeNull();
+  });
+
   it('toggling a candidate reduces the selection count', async () => {
     await renderPage();
     typeDates();
