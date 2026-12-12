@@ -60,6 +60,7 @@ test('Find Eligible Venues sends the weekend date range and warns about a gig al
   await page.route(/^https:\/\//, route => route.abort());
 
   const candidateQueries: string[] = [];
+  const lastDayGig = { _id: 'gig-last-day', datetime: '2026-08-16T19:30:00.000Z', venue: 'Booked Hall' };
 
   await page.route('http://localhost:7000/**', async route => {
     const url = new URL(route.request().url());
@@ -70,9 +71,11 @@ test('Find Eligible Venues sends the weekend date range and warns about a gig al
     } else if (url.pathname === '/outreach/candidates') {
       candidateQueries.push(decodeURIComponent(url.search));
       body = {
-        candidates: [venue],
+        candidates: [venue, { ...venue, _id: 'venue-booked', name: 'Booked Hall' }],
         weekendGigs: [{ datetime: '2026-08-15T18:00:00.000Z', venue: '<a href="https://example.com">Second Stage</a>' }],
       };
+    } else if (url.pathname === '/gig') {
+      body = [lastDayGig];
     }
 
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
@@ -89,7 +92,7 @@ test('Find Eligible Venues sends the weekend date range and warns about a gig al
   await page.getByTestId('outreach-load').click();
 
   await expect(page.getByTestId('outreach-weekend-gigs'))
-    .toHaveText('Already booked this weekend: Sat, Aug 15, 2026 at Second Stage');
+    .toHaveText('Already booked this weekend: Sat, Aug 15, 2026 at Second Stage; Sun, Aug 16, 2026 at Booked Hall');
   await expect(page.getByTestId('outreach-candidates')).toContainText('1 of 1');
   await expect(page.getByTestId('outreach-open-dialog')).toBeEnabled();
   await expect(page.getByTestId('outreach-target-dates').locator('input')).toHaveValue('Aug 14-16');

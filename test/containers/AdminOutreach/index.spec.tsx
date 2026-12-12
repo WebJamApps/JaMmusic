@@ -244,8 +244,8 @@ describe('AdminOutreach', () => {
     await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
     expect(screen.queryByTestId('outreach-calendar-unavailable')).toBeNull();
     expect(screen.getByTestId('outreach-weekend-gigs')).toHaveTextContent('Venue A');
-    // The retried calendar also leaves the venue booked that weekend unselected.
-    expect(screen.getByTestId('outreach-candidates').textContent).toContain('3 of 4 venues selected');
+    // The retried calendar also drops the venue booked on the last day.
+    expect(screen.getByTestId('outreach-candidates').textContent).toContain('3 of 3');
   });
 
   it.each(['2026-08-22', ''])('drops the venues and warning when the weekend changes to "%s"', async (next) => {

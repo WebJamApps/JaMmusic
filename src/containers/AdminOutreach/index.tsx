@@ -26,6 +26,7 @@ import outreachUtils, {
   DEFAULT_RADIUS_MILES, MIN_RADIUS_MILES, MAX_RADIUS_MILES, formatLocalYmd,
   resolveInitialTargetWeekend, resolveOutreachWeekendRange, resolveReportWeekendRange,
   getReplyTargetWeekendKey, isWeekendActive, describeWeekendGig, mergeWeekendGigs,
+  resolveGigDateYmd,
 } from './outreach.utils';
 import { OutreachDialog } from './OutreachDialog';
 
@@ -469,13 +470,10 @@ export function AdminOutreach() {
       // Filter candidates using our gig overlap rules before offering them to Josh
       const availableCandidates = data.candidates.filter((cand) => {
         const conflicts = checkWeekendGigs(cand.name, structuredDate, calendar);
+        // Calendar days, so a gig at any hour of the last day counts.
         const exactMatch = conflicts.some((g) => {
-          if (!g.datetime) return false;
-          const start = new Date(`${structuredDate}T00:00:00`);
-          const end = new Date(start);
-          end.setDate(start.getDate() + 2);
-          const gDate = new Date(g.datetime);
-          return gDate >= start && gDate <= end;
+          const ymd = resolveGigDateYmd(g, venuesMap);
+          return ymd !== null && ymd >= structuredDate && ymd <= weekendEndDate(structuredDate);
         });
         return !exactMatch;
       });
