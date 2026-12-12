@@ -2,7 +2,7 @@ import { webcrypto, createHash } from 'node:crypto';
 import outreachUtils, {
   clampRadiusMiles, dispatchApprovedBatch, fingerprintDraft,
   parseWeekendRange, resolveInitialTargetWeekend, resolveOutreachWeekendRange, resolveBookedRecordRange,
-  resolveReportWeekendRange, resolveGigDateYmd, isWeekendBooked, isWeekendActive,
+  resolveReportWeekendRange, resolveGigDateYmd, isWeekendBooked, isWeekendActive, describeWeekendGig,
   type IpendingReply, type IreportSummary, type IcalendarGig,
 } from 'src/containers/AdminOutreach/outreach.utils';
 
@@ -14,10 +14,32 @@ describe('Outreach utils', () => {
   beforeEach(() => { vi.stubGlobal('crypto', webcrypto); fetchMock = vi.fn(); global.fetch = fetchMock as unknown as typeof fetch; });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-  it('getCandidates GETs /outreach/candidates with targetDates and eligibleFor query', async () => {
-    fetchMock.mockReturnValue(okJson([{ _id: 'v1', name: 'A' }]));
-    await outreachUtils.getCandidates('tok', 'Aug 14-16', '2026-08-14');
-    expect(fetchMock.mock.calls[0][0]).toContain('/outreach/candidates?targetDates=Aug%2014-16&eligibleFor=2026-08-14');
+  it('getCandidates sends the ISO range as targetDates, with no eligibleFor', async () => {
+    fetchMock.mockReturnValue(okJson({ candidates: [], weekendGigs: [] }));
+    await outreachUtils.getCandidates('tok', '2026-08-14 to 2026-08-16');
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toMatch(/\/outreach\/candidates\?targetDates=2026-08-14%20to%202026-08-16$/);
+    expect(url).not.toContain('eligibleFor');
+  });
+
+  it('getCandidates unwraps { candidates, weekendGigs }', async () => {
+    const body = { candidates: [{ _id: 'v1', name: 'A' }], weekendGigs: [{ venue: 'B' }] };
+    fetchMock.mockReturnValue(okJson(body));
+    expect(await outreachUtils.getCandidates('tok', '2026-08-14 to 2026-08-16')).toEqual(body);
+  });
+
+  it('getCandidates accepts a plain array, and a response with no weekendGigs', async () => {
+    const list = [{ _id: 'v1', name: 'A' }];
+    fetchMock.mockReturnValueOnce(okJson(list)).mockReturnValueOnce(okJson({ candidates: list }));
+    expect(await outreachUtils.getCandidates('tok')).toEqual({ candidates: list, weekendGigs: [] });
+    expect(await outreachUtils.getCandidates('tok')).toEqual({ candidates: list, weekendGigs: [] });
+  });
+
+  it('describeWeekendGig shows the date and the venue text, whichever the gig has', () => {
+    expect(describeWeekendGig({ datetime: '2026-08-15T22:00:00.000Z', venue: '<p>Second Stage</p>' }))
+      .toBe('Sat, Aug 15, 2026 at Second Stage');
+    expect(describeWeekendGig({ venue: 'Second Stage' })).toBe('Second Stage');
+    expect(describeWeekendGig({})).toBe('venue not named');
   });
 
   it('getCandidates omits the query when no targetDates given', async () => {
@@ -28,14 +50,13 @@ describe('Outreach utils', () => {
 
   it('getCandidates appends lat, lng, and radiusMiles when valid radius is supplied', async () => {
     fetchMock.mockReturnValue(okJson([{ _id: 'v1', name: 'A' }]));
-    await outreachUtils.getCandidates('tok', 'Aug 14-16', '2026-08-14', {
+    await outreachUtils.getCandidates('tok', '2026-08-14 to 2026-08-16', {
       lat: 37.4138,
       lng: -79.1422,
       radiusMiles: 25,
     });
     const url = fetchMock.mock.calls[0][0] as string;
-    expect(url).toContain('targetDates=Aug%2014-16');
-    expect(url).toContain('eligibleFor=2026-08-14');
+    expect(url).toContain('targetDates=2026-08-14%20to%202026-08-16');
     expect(url).toContain('lat=37.4138');
     expect(url).toContain('lng=-79.1422');
     expect(url).toContain('radiusMiles=25');
@@ -43,7 +64,7 @@ describe('Outreach utils', () => {
 
   it('getCandidates omits geo params when radiusMiles is non-positive or non-finite', async () => {
     fetchMock.mockReturnValue(okJson([]));
-    await outreachUtils.getCandidates('tok', 'Aug 14-16', '2026-08-14', {
+    await outreachUtils.getCandidates('tok', '2026-08-14 to 2026-08-16', {
       lat: 37.4138,
       lng: -79.1422,
       radiusMiles: 0,
