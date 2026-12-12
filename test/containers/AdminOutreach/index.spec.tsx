@@ -248,6 +248,35 @@ describe('AdminOutreach', () => {
     expect(screen.getByTestId('outreach-candidates').textContent).toContain('3 of 3');
   });
 
+  it('keeps the calendar error when the first calendar request answers after the lookup', async () => {
+    const lastDay = { _id: 'g2', datetime: '2026-08-17T19:30:00.000Z', venue: 'Venue A' };
+    const answer = { ok: true, json: () => Promise.resolve([lastDay]) };
+    let answerFirst = () => { /* set by the first calendar request */ };
+    let gigCalls = 0;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (!url.includes('/gig')) return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+      gigCalls += 1;
+      if (gigCalls === 1) return new Promise((resolve) => { answerFirst = () => resolve(answer); });
+      return gigCalls === 2
+        ? Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) })
+        : Promise.resolve(answer);
+    });
+    await renderPage();
+    typeDates();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.getByTestId('outreach-calendar-unavailable')).toBeInTheDocument();
+
+    await act(async () => { answerFirst(); });
+    expect(screen.getByTestId('outreach-weekend-gigs')).toHaveTextContent('Venue A');
+    // The listed venues were never checked against this calendar, so the error stays.
+    expect(screen.getByTestId('outreach-calendar-unavailable')).toBeInTheDocument();
+    expect(screen.getByTestId('outreach-candidates').textContent).toContain('4 of 4');
+
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    expect(screen.queryByTestId('outreach-calendar-unavailable')).toBeNull();
+    expect(screen.getByTestId('outreach-candidates').textContent).toContain('3 of 3');
+  });
+
   it.each(['2026-08-22', ''])('drops the venues and warning when the weekend changes to "%s"', async (next) => {
     outreachUtils.getCandidates = vi.fn().mockResolvedValue({
       candidates, weekendGigs: [{ datetime: '2026-08-15T22:00:00.000Z', venue: 'Second Stage' }],

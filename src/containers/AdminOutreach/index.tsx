@@ -172,6 +172,9 @@ export function AdminOutreach() {
   const [existingGigs, setExistingGigs] = useState<IcalendarGig[]>([]);
   // False until the calendar has loaded once; an empty list before then means unknown.
   const [calendarLoaded, setCalendarLoaded] = useState(false);
+  // True when the last lookup filtered and selected venues without the calendar.
+  // A calendar that arrives later does not redo that, so the error stays.
+  const [lookupLackedCalendar, setLookupLackedCalendar] = useState(false);
 
   // Sentiment colors configuration
   const sentimentColors: Record<string, { label: string; color: 'success' | 'error' | 'primary' | 'default' }> = {
@@ -460,7 +463,8 @@ export function AdminOutreach() {
         resolvedNear = await resolveNearFilter(trimmedPlace, effectiveRadius);
       }
       // The last-day warning needs the calendar, so a failed load is tried again.
-      const calendar = calendarLoaded ? existingGigs : (await loadGigs()) ?? [];
+      const loaded = calendarLoaded ? existingGigs : await loadGigs();
+      const calendar = loaded ?? [];
       // The backend needs dates with years; the display text stays for the emails.
       const weekendRange = `${structuredDate} to ${weekendEndDate(structuredDate)}`;
       const data = resolvedNear
@@ -480,6 +484,7 @@ export function AdminOutreach() {
 
       setCandidates(availableCandidates);
       setLookupGigs(data.weekendGigs);
+      setLookupLackedCalendar(loaded === null);
       const conflictFreeCandidates = availableCandidates.filter(
         (c) => checkWeekendGigs(c.name, structuredDate, calendar).length === 0,
       );
@@ -1728,10 +1733,10 @@ export function AdminOutreach() {
             </Alert>
           )}
 
-          {lookupGigs && !calendarLoaded && (
+          {lookupGigs && lookupLackedCalendar && (
             <Alert severity="error" sx={{ mb: 3 }} data-testid="outreach-calendar-unavailable">
-              Could not load the gig calendar, so a gig booked on the last day of this weekend may be
-              missing here. Press Find Eligible Venues to try again.
+              Could not load the gig calendar for this search, so booked venues may still be listed or
+              selected. Press Find Eligible Venues to try again.
             </Alert>
           )}
 
