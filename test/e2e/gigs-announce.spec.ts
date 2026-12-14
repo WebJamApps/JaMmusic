@@ -97,7 +97,7 @@ test.describe('Gigs Announce interaction', () => {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          json: { ok: true, instagram: { ok: true, id: 'ig-12345' } },
+          json: { instagram: { ok: true, id: 'ig-12345' }, facebook: { state: 'posted', id: 'fb-12345' } },
           headers: { 'access-control-allow-origin': '*' },
         });
       } else {
@@ -149,9 +149,8 @@ test.describe('Gigs Announce interaction', () => {
     await expect(confirmButton).toBeEnabled();
     await confirmButton.click();
 
-    const statusBanner = dialog.getByRole('status');
-    await expect(statusBanner).toBeVisible();
-    await expect(statusBanner).toContainText('Gig announced successfully to Instagram!');
+    const statusBanners = dialog.getByRole('status');
+    await expect(statusBanners).toHaveText(['Gig announced successfully to Instagram!', 'Facebook Page: posted.']);
 
     // Facebook hand-off controls appear after Instagram succeeds
     await expect(dialog.getByRole('button', { name: 'Copy caption', exact: true })).toBeVisible();
@@ -160,6 +159,7 @@ test.describe('Gigs Announce interaction', () => {
 
     expect(announceWrites).toHaveLength(1);
     expect(announceWrites[0]).toMatchObject({
+      announcementId: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/),
       imageUrl: 'https://dl.dropboxusercontent.com/scl/fi/test/custom-promo.png?dl=0',
       userTags: ['chemmariasherman', 'custom_venue_tag'],
       collaborators: ['chemmariasherman'],
@@ -205,7 +205,7 @@ test.describe('Gigs Announce interaction', () => {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          json: { ok: true, instagram: { ok: true, id: 'ig-12345' } },
+          json: { instagram: { ok: true, id: 'ig-12345' }, facebook: { state: 'posted', id: 'fb-12345' } },
           headers: { 'access-control-allow-origin': '*' },
         });
       } else {
@@ -234,9 +234,8 @@ test.describe('Gigs Announce interaction', () => {
     await expect(confirmButton).toBeEnabled();
     await confirmButton.click();
 
-    const statusBanner = dialog.getByRole('status');
-    await expect(statusBanner).toBeVisible();
-    await expect(statusBanner).toContainText('Gig announced successfully to Instagram!');
+    const statusBanners = dialog.getByRole('status');
+    await expect(statusBanners).toHaveText(['Gig announced successfully to Instagram!', 'Facebook Page: posted.']);
 
     // Facebook hand-off controls appear and remain usable
     await expect(dialog.getByRole('button', { name: 'Copy caption', exact: true })).toBeVisible();
@@ -270,12 +269,12 @@ test.describe('Gigs Announce interaction', () => {
         status: 200,
         contentType: 'application/json',
         json: {
-          ok: true,
           instagram: {
             ok: true,
             id: 'ig-12345',
             locationDropped: 'Error 100: Invalid location ID',
           },
+          facebook: { state: 'posted', id: 'fb-12345', placeDropped: 'Invalid parameter' },
         },
         headers: { 'access-control-allow-origin': '*' },
       });
@@ -287,9 +286,10 @@ test.describe('Gigs Announce interaction', () => {
 
     await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
 
-    const statusBanner = dialog.getByRole('status');
-    await expect(statusBanner).toBeVisible();
-    await expect(statusBanner).toContainText('Posted without the location: Instagram refused it: Error 100: Invalid location ID');
+    await expect(dialog.getByRole('status')).toHaveText([
+      'Posted without the location: Instagram refused it: Error 100: Invalid location ID',
+      'Facebook Page: posted without the location: Invalid parameter',
+    ]);
 
     // Facebook hand-off is also offered
     await expect(dialog.getByRole('button', { name: 'Copy caption', exact: true })).toBeVisible();
@@ -322,11 +322,84 @@ test.describe('Gigs Announce interaction', () => {
 
     await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
 
-    const statusBanner = dialog.getByRole('status');
-    await expect(statusBanner).toBeVisible();
-    await expect(statusBanner).toContainText('Instagram error: Instagram token expired');
+    await expect(dialog.getByRole('status')).toHaveText([
+      'Instagram error: Instagram token expired',
+      'Facebook Page: not posted, because the server refused the request.',
+    ]);
     // Dialog remains open so administrator can retry or cancel
     await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+  });
+
+  test('locks Confirm when the Page posted and Instagram failed', async ({ page }) => {
+    await fixture(page);
+
+    await page.route('**/venue/existing', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        json: { _id: 'existing', name: 'Existing Hall' },
+        headers: { 'access-control-allow-origin': '*' },
+      });
+    });
+
+    await page.route('**/gig/gig1/announce', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        json: {
+          instagram: { ok: false, error: 'Instagram token expired' },
+          facebook: { state: 'posted', id: 'fb-12345' },
+        },
+        headers: { 'access-control-allow-origin': '*' },
+      });
+    });
+
+    await page.getByRole('button', { name: 'Announce', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Announce Gig to Instagram' });
+    const confirmButton = dialog.getByRole('button', { name: 'Confirm', exact: true });
+    await confirmButton.click();
+
+    await expect(dialog.getByRole('status')).toHaveText([
+      'Instagram error: Instagram token expired',
+      'Facebook Page: posted.',
+    ]);
+    await expect(confirmButton).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+  });
+
+  test('locks Confirm on a server error that does not show the request was refused', async ({ page }) => {
+    await fixture(page);
+
+    await page.route('**/venue/existing', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        json: { _id: 'existing', name: 'Existing Hall' },
+        headers: { 'access-control-allow-origin': '*' },
+      });
+    });
+
+    await page.route('**/gig/gig1/announce', async (route) => {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        json: { message: 'Application error' },
+        headers: { 'access-control-allow-origin': '*' },
+      });
+    });
+
+    await page.getByRole('button', { name: 'Announce', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Announce Gig to Instagram' });
+    const confirmButton = dialog.getByRole('button', { name: 'Confirm', exact: true });
+    await confirmButton.click();
+
+    await expect(dialog.getByRole('status')).toHaveText([
+      'Instagram error: Application error',
+      'Facebook Page: the server did not confirm the result, so the post is unconfirmed. '
+        + 'Check the Page and Instagram before posting again.',
+    ]);
+    await expect(confirmButton).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
   });
 
   test('canceling dialog closes preview without posting', async ({ page }) => {
