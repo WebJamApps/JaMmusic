@@ -8,6 +8,7 @@ import {
 } from 'src/containers/AdminOutreach';
 import adminVenuesUtils from 'src/containers/AdminVenues/admin-venues.utils';
 import outreachUtils, {
+  OutreachConflictError,
   type Icandidate,
   type IbatchResult,
   type IpitchPreview,
@@ -112,7 +113,7 @@ describe('AdminOutreach', () => {
     vi.stubGlobal('crypto', webcrypto);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
     outreachUtils.getVenueApproval = vi.fn().mockResolvedValue(null);
-    outreachUtils.approveVenues = vi.fn().mockResolvedValue({});
+    outreachUtils.approveVenues = vi.fn().mockResolvedValue('rev-1');
     outreachUtils.approveDrafts = vi.fn().mockResolvedValue({});
     outreachUtils.preflightBatch = vi.fn().mockResolvedValue({ dispatchId: 'dispatch-test', venueCount: 4 });
     outreachUtils.sendBatch = vi.fn().mockResolvedValue({ ...okResult, remaining: 0 });
@@ -157,7 +158,9 @@ describe('AdminOutreach', () => {
     expect(outreachUtils.getCandidates).toHaveBeenCalledWith('tk', '2026-08-15 to 2026-08-17');
     expect(getInput('outreach-target-dates')).toHaveValue('Aug 15-17');
     await act(async () => { fireEvent.click(screen.getByTestId('outreach-open-dialog')); });
-    expect(vi.mocked(outreachUtils.getPreview).mock.calls[0][2]).toBe('Aug 15-17');
+    expect(vi.mocked(outreachUtils.getPreview).mock.calls[0][1]).toMatchObject({
+      targetDates: 'Aug 15-17', targetWeekend: { start: '2026-08-15', end: '2026-08-17' },
+    });
   });
 
   it('warns about gigs already booked that weekend without blocking selection', async () => {
@@ -388,7 +391,9 @@ describe('AdminOutreach', () => {
     typeDates();
     await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
     await act(async () => { fireEvent.click(screen.getByTestId('outreach-open-dialog')); });
-    expect(outreachUtils.getPreview).toHaveBeenCalledWith('tk', ['c1', 'c2', 'c3', 'c4'], 'Aug 15-17', 'summer 2026');
+    expect(outreachUtils.getPreview).toHaveBeenCalledWith('tk', expect.objectContaining({
+      venueIds: ['c1', 'c2', 'c3', 'c4'], targetDates: 'Aug 15-17', bookingPeriod: 'summer 2026',
+    }));
     expect(screen.getByTestId('outreach-dialog')).toBeDefined();
     expect(screen.getByTestId('preview-c1')).toBeDefined();
   });
@@ -401,11 +406,11 @@ describe('AdminOutreach', () => {
     await act(async () => { fireEvent.click(screen.getByTestId('outreach-dialog-send')); });
     const expectedBatch = expect.objectContaining({
       venueIds: ['c1', 'c2', 'c3', 'c4'], bookingPeriod: 'summer 2026',
-      targetWeekend: { start: '2026-08-15', end: '2026-08-17' },
+      targetWeekend: { start: '2026-08-15', end: '2026-08-17' }, venueApprovalRevision: 'rev-1',
     });
     const expectedFingerprint = expect.objectContaining({ venueId: 'c1', fingerprint: expect.any(String) });
     expect(outreachUtils.approveDrafts).toHaveBeenCalledWith('tk', expectedBatch, expect.arrayContaining([expectedFingerprint]));
-    expect(outreachUtils.preflightBatch).toHaveBeenCalled();
+    expect(outreachUtils.preflightBatch).toHaveBeenCalledWith('tk', expectedBatch);
     expect(outreachUtils.sendBatch).toHaveBeenCalledWith('tk', { dispatchId: 'dispatch-test' });
     expect(screen.getByTestId('outreach-result').textContent).toContain('Sent 2 of 4');
     expect(screen.getByTestId('result-icon-complete')).toBeInTheDocument();
@@ -420,10 +425,10 @@ describe('AdminOutreach', () => {
       ...candidates.slice(1),
     ];
     outreachUtils.getCandidates = vi.fn().mockResolvedValue(lookup(candidatesWithPitched));
-    outreachUtils.getPreview = vi.fn((_token, venueIds, _dates, _period, custom) => {
+    outreachUtils.getPreview = vi.fn((_token, batch, custom) => {
       if (custom?.customIntro) {
         return Promise.resolve([{
-          venueId: venueIds[0],
+          venueId: batch.venueIds[0],
           venueName: 'Venue A',
           subject: 'Custom Subject',
           body: '<p>Custom Intro</p>',
@@ -465,7 +470,11 @@ describe('AdminOutreach', () => {
 
     // Check single preview was requested with customIntro
     expect(outreachUtils.getPreview).toHaveBeenCalledWith(
-      'tk', ['c1'], 'Aug 15-17', 'summer 2026',
+      'tk',
+      expect.objectContaining({
+        venueIds: ['c1'], targetDates: 'Aug 15-17', bookingPeriod: 'summer 2026',
+        targetWeekend: { start: '2026-08-15', end: '2026-08-17' },
+      }),
       expect.objectContaining({ customIntro: 'Hi Pat, custom opener.' }),
     );
 
@@ -526,11 +535,11 @@ describe('AdminOutreach', () => {
 
     // Mock getPreview to return deferred promise only for the update request
     const origGetPreview = outreachUtils.getPreview;
-    outreachUtils.getPreview = vi.fn((tk, vIds, dates, period, custom) => {
+    outreachUtils.getPreview = vi.fn((tk, batch, custom) => {
       if (custom?.customIntro === 'Stale opener') {
         return deferredPreviewPromise;
       }
-      return origGetPreview(tk, vIds, dates, period, custom);
+      return origGetPreview(tk, batch, custom);
     });
 
     // Click Update preview
@@ -621,9 +630,149 @@ describe('AdminOutreach', () => {
     expect(outreachUtils.getPreview).not.toHaveBeenCalled();
     expect(screen.getByTestId('outreach-dialog-send')).toBeDisabled();
     await act(async () => { fireEvent.click(screen.getByTestId('outreach-confirm-venues')); });
-    expect(outreachUtils.approveVenues).toHaveBeenCalledWith('tk', expect.objectContaining({ venueIds: ['c1', 'c2', 'c3', 'c4'] }));
+    expect(outreachUtils.approveVenues).toHaveBeenCalledWith(
+      'tk', expect.objectContaining({ batchId: '2026-08-15-to-2026-08-17' }),
+      { venueIds: ['c2', 'c1', 'c3', 'c4'], activeVenueIds: ['c1', 'c2', 'c3', 'c4'], reapproveVenueIds: [], expectedRevision: null },
+    );
     expect(outreachUtils.getPreview).toHaveBeenCalled();
     expect(outreachUtils.approveDrafts).not.toHaveBeenCalled();
+    expect(outreachUtils.sendBatch).not.toHaveBeenCalled();
+  });
+
+  const openReview = async () => {
+    await renderPage(); typeDates();
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-load')); });
+    await act(async () => { fireEvent.click(screen.getByTestId('outreach-open-dialog')); });
+  };
+  const press = async (testId: string) => { await act(async () => { fireEvent.click(screen.getByTestId(testId)); }); };
+  const previewsFor = (custom?: string) => vi.fn((_token, batch, edit) => Promise.resolve(
+    previews.filter(preview => batch.venueIds.includes(preview.venueId))
+      .map(preview => (edit?.customIntro ? { ...preview, body: `<p>${custom ?? edit.customIntro}</p>` } : preview)),
+  )) as unknown as typeof outreachUtils.getPreview;
+
+  it('keeps stored venues outside this run in the history without renewing them', async () => {
+    const pitched = { ...candidates[1], lastPitchDate: '2026-08-01T12:00:00.000Z' };
+    outreachUtils.getCandidates = vi.fn().mockResolvedValue(lookup([candidates[0], pitched]));
+    outreachUtils.getPreview = previewsFor();
+    outreachUtils.getVenueApproval = vi.fn().mockResolvedValue({
+      batchId: 'stored', venueIds: ['c2', 'replied-venue'], approver: 'Josh', revision: 'rev-0',
+    });
+    await openReview();
+    expect(screen.getByTestId('stored-venue-approval')).toHaveTextContent('Previously approved venues (2):');
+    expect(screen.getByTestId('venue-approval-summary')).toHaveTextContent(
+      '1 of these is not in this run: kept in the weekend’s history, with no new approval and no email. '
+      + 'Confirming approves only the 2 selected venues.',
+    );
+    await press('outreach-confirm-venues');
+    expect(outreachUtils.approveVenues).toHaveBeenCalledWith('tk', expect.anything(), {
+      venueIds: ['c2', 'replied-venue', 'c1'], activeVenueIds: ['c1', 'c2'], reapproveVenueIds: ['c2'], expectedRevision: 'rev-0',
+    });
+    expect(outreachUtils.getPreview).toHaveBeenCalledWith('tk', expect.objectContaining({ venueIds: ['c1', 'c2'] }));
+  });
+
+  it('repeats the same venue approval when the first answer is lost', async () => {
+    outreachUtils.getVenueApproval = vi.fn().mockResolvedValue({ batchId: 'stored', venueIds: ['c2'], approver: 'Josh', revision: 'rev-0' });
+    outreachUtils.approveVenues = vi.fn().mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValueOnce('rev-1');
+    await openReview();
+    await press('outreach-confirm-venues');
+    expect(screen.getByTestId('preview-error')).toHaveTextContent('Failed to fetch');
+    expect(screen.getByTestId('outreach-dialog-send')).toBeDisabled();
+    await press('outreach-confirm-venues');
+    const [first, second] = vi.mocked(outreachUtils.approveVenues).mock.calls;
+    expect(second).toEqual(first);
+    expect(screen.getByTestId('outreach-dialog-send')).toBeEnabled();
+  });
+
+  it('reads the stored approval again when another one was recorded first', async () => {
+    outreachUtils.getVenueApproval = vi.fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ batchId: 'stored', venueIds: ['c3'], approver: 'Josh', revision: 'rev-other' });
+    outreachUtils.approveVenues = vi.fn()
+      .mockRejectedValueOnce(new OutreachConflictError('Gate 1 changed since it was read'))
+      .mockResolvedValueOnce('rev-2');
+    await openReview();
+    expect(screen.getByTestId('preview-error').textContent).toBe('Gate 1 changed since it was read');
+    expect(screen.getByTestId('stored-venue-approval')).toHaveTextContent('Venue C');
+    expect(outreachUtils.getPreview).not.toHaveBeenCalled();
+    expect(screen.getByTestId('outreach-dialog-send')).toBeDisabled();
+    await press('outreach-confirm-venues');
+    expect(vi.mocked(outreachUtils.approveVenues).mock.calls[1][2]).toMatchObject({ expectedRevision: 'rev-other' });
+    expect(screen.getByTestId('outreach-dialog-send')).toBeEnabled();
+  });
+
+  it('shows the smaller batch for approval when a venue drops out, keeping the edits of the others', async () => {
+    outreachUtils.getPreview = previewsFor();
+    outreachUtils.preflightBatch = vi.fn()
+      .mockRejectedValueOnce(new OutreachConflictError('no longer due a pitch: Venue B; refresh the list'))
+      .mockResolvedValueOnce({ dispatchId: 'dispatch-2', venueCount: 3 });
+    await openReview();
+    for (const [id, text] of [['c1', 'Opening for A'], ['c2', 'Opening for B']]) {
+      await press(`edit-toggle-${id}`);
+      await act(async () => {
+        fireEvent.change(getInput(`edit-intro-${id}`), { target: { value: text } });
+      });
+      await press(`update-preview-${id}`);
+    }
+    outreachUtils.getCandidates = vi.fn().mockResolvedValue(lookup(candidates.filter(c => c._id !== 'c2')));
+    outreachUtils.getVenueApproval = vi.fn().mockResolvedValue({
+      batchId: 'stored', venueIds: ['c1', 'c2', 'c3', 'c4'], approver: 'Josh', revision: 'rev-1',
+    });
+    outreachUtils.approveVenues = vi.fn().mockResolvedValue('rev-2');
+    await press('outreach-dialog-send');
+
+    expect(outreachUtils.sendBatch).not.toHaveBeenCalled();
+    expect(outreachUtils.getCandidates).toHaveBeenCalledWith('tk', '2026-08-15 to 2026-08-17');
+    expect(screen.getByTestId('preview-error').textContent).toBe('no longer due a pitch: Venue B; refresh the list');
+    expect(screen.queryByTestId('preview-c1')).toBeNull();
+    expect(screen.getByTestId('outreach-dialog-send')).toBeDisabled();
+    expect(screen.getByTestId('outreach-candidates')).toHaveTextContent('3 of 3 venues selected');
+
+    await press('outreach-confirm-venues');
+    expect(outreachUtils.approveVenues).toHaveBeenCalledWith('tk', expect.anything(), {
+      venueIds: ['c1', 'c2', 'c3', 'c4'], activeVenueIds: ['c1', 'c3', 'c4'], reapproveVenueIds: [], expectedRevision: 'rev-1',
+    });
+    expect(screen.queryByTestId('preview-c2')).toBeNull();
+    expect(screen.getByTestId('edited-mark-c1')).toBeInTheDocument();
+    expect(screen.getByTitle('Email for Venue A').getAttribute('srcdoc')).toContain('Opening for A');
+    expect(screen.getByTitle('Email for Venue C').getAttribute('srcdoc')).toContain('Body Venue C');
+
+    await press('outreach-dialog-send');
+    expect(outreachUtils.preflightBatch).toHaveBeenLastCalledWith('tk', expect.objectContaining({
+      venueIds: ['c1', 'c3', 'c4'], venueApprovalRevision: 'rev-2',
+      venueCustomizations: [{ venueId: 'c1', customIntro: 'Opening for A' }],
+    }));
+    expect(outreachUtils.sendBatch).toHaveBeenCalledWith('tk', { dispatchId: 'dispatch-2' });
+    expect(screen.getByTestId('outreach-result')).toHaveTextContent('of 3 requested pitches');
+  });
+
+  it('asks for a new review when the batch check finds a changed email', async () => {
+    outreachUtils.preflightBatch = vi.fn().mockRejectedValue(new Error('Gate 2 draft fingerprint mismatch'));
+    await openReview();
+    await press('outreach-dialog-send');
+    expect(screen.getByTestId('preview-error').textContent).toBe('Gate 2 draft fingerprint mismatch');
+    expect(screen.getByTestId('outreach-dialog-send')).toBeDisabled();
+    outreachUtils.getPreview = previewsFor();
+    await press('outreach-confirm-venues');
+    expect(outreachUtils.getPreview).toHaveBeenCalled();
+    expect(screen.getByTestId('outreach-dialog-send')).toBeEnabled();
+    expect(outreachUtils.sendBatch).not.toHaveBeenCalled();
+  });
+
+  it('offers nothing to approve when the list cannot be refreshed or no venue is left', async () => {
+    outreachUtils.preflightBatch = vi.fn().mockRejectedValue(new Error('Batch refused.'));
+    await openReview();
+    outreachUtils.getCandidates = vi.fn().mockRejectedValueOnce(new Error('lookup down')).mockResolvedValue(lookup([]));
+    await press('outreach-dialog-send');
+    expect(screen.getByTestId('preview-error')).toHaveTextContent('Batch refused. The venue list could not be refreshed: lookup down.');
+    expect(screen.queryByTestId('outreach-confirm-venues')).toBeNull();
+    expect(screen.getByTestId('outreach-dialog-send')).toBeDisabled();
+
+    await press('outreach-dialog-cancel');
+    await press('outreach-open-dialog');
+    await press('outreach-dialog-send');
+    expect(screen.getByTestId('preview-error')).toHaveTextContent('Batch refused. None of the selected venues can be pitched now.');
+    expect(screen.queryByTestId('outreach-confirm-venues')).toBeNull();
+    expect(screen.getByTestId('outreach-dialog-send')).toBeDisabled();
     expect(outreachUtils.sendBatch).not.toHaveBeenCalled();
   });
 

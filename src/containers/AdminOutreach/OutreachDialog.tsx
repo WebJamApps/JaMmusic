@@ -76,8 +76,10 @@ export function OutreachDialog({
   const selectedVenues = candidates.filter((c) => selected.has(c._id));
   const sendLabel = sending ? 'Sending…' : `Approve all ${selectedVenues.length} emails and send`;
   const complete = hasCompletePreviews([...selected], previews);
+  const storedOnlyCount = storedVenues.filter((v) => !selected.has(v._id)).length;
 
-  const hasUnrebuiltEdits = Object.keys(drafts).some((venueId) => {
+  // A venue that drops out of a repeated review takes its edits with it.
+  const hasUnrebuiltEdits = Object.keys(drafts).filter((venueId) => selected.has(venueId)).some((venueId) => {
     const draft = drafts[venueId];
     const reb = rebuilt[venueId];
     const introDraft = draft?.customIntro ?? '';
@@ -88,7 +90,7 @@ export function OutreachDialog({
   });
 
   const venueCustomizations: IVenueCustomization[] = Object.entries(rebuilt)
-    .filter(([, custom]) => (
+    .filter(([venueId, custom]) => selected.has(venueId) && (
       (custom.customIntro !== undefined && custom.customIntro.trim().length > 0)
       || (custom.customBody !== undefined && custom.customBody.trim().length > 0)
     ))
@@ -181,9 +183,13 @@ export function OutreachDialog({
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: needsVenueConfirmation ? '1fr 1fr' : '1fr' } }}>
           {needsVenueConfirmation && (
             <Box data-testid="stored-venue-approval">
-              <Typography variant="subtitle2">Previously approved venues</Typography>
+              <Typography variant="subtitle2">Previously approved venues ({storedVenues.length}):</Typography>
               {storedVenues.map(v => <Typography key={v._id} variant="body2">{v.name} ({v._id})</Typography>)}
-              <Typography variant="body2">Confirm the new set before replacing the stored approval.</Typography>
+              <Typography variant="body2" sx={{ marginTop: 1 }} data-testid="venue-approval-summary">
+                {storedOnlyCount > 0 && `${storedOnlyCount} of these ${storedOnlyCount === 1 ? 'is' : 'are'} not in this run: `
+                  + 'kept in the weekend’s history, with no new approval and no email. '}
+                Confirming approves only the {selectedVenues.length} selected venue{selectedVenues.length !== 1 ? 's' : ''}.
+              </Typography>
             </Box>
           )}
           <Box>

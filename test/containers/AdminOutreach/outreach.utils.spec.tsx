@@ -3,6 +3,7 @@ import outreachUtils, {
   clampRadiusMiles, dispatchApprovedBatch, fingerprintDraft,
   parseWeekendRange, resolveInitialTargetWeekend, resolveOutreachWeekendRange, resolveBookedRecordRange,
   resolveReportWeekendRange, resolveGigDateYmd, isWeekendBooked, isWeekendActive, describeWeekendGig,
+  venueApprovalRequest, NotDispatchedError, OutreachConflictError,
   type IpendingReply, type IreportSummary, type IcalendarGig,
 } from 'src/containers/AdminOutreach/outreach.utils';
 
@@ -122,20 +123,28 @@ describe('Outreach utils', () => {
     expect(JSON.parse(opts.body as string)).toEqual({ dispatchId: 'checked-dispatch' });
   });
 
-  it('getPreview GETs /outreach/preview', async () => {
+  const augustBatch = { venueIds: ['c1'], targetDates: 'Aug 14-16', targetWeekend: { start: '2026-08-14', end: '2026-08-16' } };
+
+  it('getPreview GETs /outreach/preview with the weekend beside the readable dates', async () => {
     fetchMock.mockReturnValue(okJson([{ venueId: 'c1', venueName: 'Venue A', subject: 'S', body: 'B' }]));
-    const previews = await outreachUtils.getPreview('tok', ['c1'], 'Aug 14');
+    const previews = await outreachUtils.getPreview('tok', augustBatch);
     expect(previews).toHaveLength(1);
-    expect(fetchMock.mock.calls[0][0]).toContain('/outreach/preview?venueIds=c1&targetDates=Aug%2014');
+    const url = new URL(fetchMock.mock.calls[0][0] as string, 'http://localhost');
+    expect(url.pathname).toContain('/outreach/preview');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      venueIds: 'c1', targetDates: 'Aug 14-16', targetWeekend: '2026-08-14 to 2026-08-16',
+    });
   });
 
   it('getPreview includes customIntro and customBody query parameters when provided', async () => {
     fetchMock.mockReturnValue(okJson([{ venueId: 'c1', venueName: 'Venue A', subject: 'S', body: 'B' }]));
-    const previews = await outreachUtils.getPreview('tok', ['c1'], 'Aug 14', 'spring 2027', {
+    const previews = await outreachUtils.getPreview('tok', { ...augustBatch, bookingPeriod: 'summer 2026' }, {
       customIntro: 'Hi Pat,\ncustom opener.', customBody: 'Nearby gig note.',
     });
     expect(previews).toHaveLength(1);
     const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain('targetWeekend=2026-08-14%20to%202026-08-16');
+    expect(url).toContain('bookingPeriod=summer%202026');
     expect(url).toContain('customIntro=Hi%20Pat%2C%0Acustom%20opener.');
     expect(url).toContain('customBody=Nearby%20gig%20note.');
   });
@@ -234,7 +243,7 @@ describe('Outreach utils', () => {
     it.each([
     ['getCandidates', () => outreachUtils.getCandidates('t', 'd')],
     ['sendBatch', () => outreachUtils.sendBatch('t', { dispatchId: 'checked-dispatch' })],
-    ['getPreview', () => outreachUtils.getPreview('t', ['a'], 'd')],
+    ['getPreview', () => outreachUtils.getPreview('t', augustBatch)],
     ['getPendingReplies', () => outreachUtils.getPendingReplies('t')],
     ['applySuggestion', () => outreachUtils.applySuggestion('t', 'id', {})],
     ['deleteOutreach', () => outreachUtils.deleteOutreach('t', 'id')],
@@ -261,13 +270,61 @@ describe('Outreach utils', () => {
     await expect(outreachUtils.getVenueApproval('tok', batch.batchId)).rejects.toThrow('Approval store unavailable');
     fetchMock.mockReturnValueOnce(okJson({ venueIds: null }));
     await expect(outreachUtils.getVenueApproval('tok', batch.batchId)).rejects.toThrow('Could not read');
+    fetchMock.mockReturnValueOnce(okJson({ batchId: batch.batchId, venueIds: ['a'], approver: 'Josh', revision: 7 }));
+    await expect(outreachUtils.getVenueApproval('tok', batch.batchId)).rejects.toThrow('Could not read');
   });
 
-  it('records the approved venues with Josh as approver', async () => {
-    fetchMock.mockReturnValue(okJson({}));
-    await outreachUtils.approveVenues('tok', batch);
+  const firstApproval = { venueIds: ['a', 'b'], activeVenueIds: ['a', 'b'], reapproveVenueIds: [], expectedRevision: null };
+
+  it('sends the whole history, names this run in it, and renews only its repeat pitches', () => {
+    const selected = [
+      { _id: 'repeat', name: 'Repeat', lastPitchDate: '2026-11-20T12:00:00.000Z' },
+      { _id: 'approved-never-pitched', name: 'Approved earlier', lastPitchDate: null },
+      { _id: 'new', name: 'New' },
+      { _id: 'pitched-elsewhere', name: 'Pitched under another approval', lastPitchDate: '2026-11-20T12:00:00.000Z' },
+    ];
+    const stored = {
+      batchId: batch.batchId, approver: 'Josh', revision: 'rev-1', venueIds: ['replied', 'repeat', 'approved-never-pitched'],
+    };
+    expect(venueApprovalRequest(selected, stored)).toEqual({
+      venueIds: ['replied', 'repeat', 'approved-never-pitched', 'new', 'pitched-elsewhere'],
+      activeVenueIds: ['repeat', 'approved-never-pitched', 'new', 'pitched-elsewhere'],
+      reapproveVenueIds: ['repeat'],
+      expectedRevision: 'rev-1',
+    });
+  });
+
+  it('names no revision when none is stored, or when the stored approval predates revisions', () => {
+    const selected = [{ _id: 'a', name: 'A' }, { _id: 'b', name: 'B' }];
+    expect(venueApprovalRequest(selected, null)).toEqual(firstApproval);
+    const legacy = { batchId: batch.batchId, venueIds: ['a'], approver: 'Josh' };
+    expect(venueApprovalRequest(selected, legacy).expectedRevision).toBeNull();
+  });
+
+  it('records the approved venues with Josh as approver and returns the revision', async () => {
+    fetchMock.mockReturnValue(okJson({ ...firstApproval, batchId: batch.batchId, revision: 'rev-2' }));
+    expect(await outreachUtils.approveVenues('tok', batch, firstApproval)).toBe('rev-2');
     expect(fetchMock.mock.calls[0][0]).toContain('/approval/gate1');
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ ...batch, approver: 'Josh' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      batchId: batch.batchId, targetWeekend: batch.targetWeekend, ...firstApproval, approver: 'Josh',
+    });
+  });
+
+  it.each([null, {}, { revision: '' }, { revision: 3 }].map(approval => ({ approval })))(
+    'refuses a venue approval that comes back without a revision (%j)', async ({ approval }) => {
+      fetchMock.mockReturnValue(okJson(approval));
+      await expect(outreachUtils.approveVenues('tok', batch, firstApproval)).rejects.toThrow('without a revision');
+    },
+  );
+
+  it('marks only a 409 as a conflict, keeping its exact words', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ message: 'Approval changed; read it again' }, { status: 409 }));
+    const conflict = await outreachUtils.approveVenues('tok', batch, firstApproval).catch((e: Error) => e);
+    expect(conflict).toBeInstanceOf(OutreachConflictError);
+    expect((conflict as Error).message).toBe('Approval changed; read it again');
+    fetchMock.mockResolvedValueOnce(Response.json({ message: 'Store unavailable' }, { status: 500 }));
+    const outage = await outreachUtils.approveVenues('tok', batch, firstApproval).catch((e: Error) => e);
+    expect(outage).not.toBeInstanceOf(OutreachConflictError);
   });
 
   it('hashes exactly subject + blank line + body with the server trimming contract', async () => {
@@ -280,7 +337,7 @@ describe('Outreach utils', () => {
   it.each([[], [drafts[0]], [drafts[0], drafts[0]], [drafts[0], { ...drafts[1], body: '' }], [null]].map(previews => ({ previews })))(
     'refuses incomplete or malformed previews (%j)', async ({ previews }) => {
       fetchMock.mockReturnValue(okJson(previews));
-      await expect(outreachUtils.getPreview('tok', ['a', 'b'], 'March 19-21', 'spring 2027')).rejects.toThrow();
+      await expect(outreachUtils.getPreview('tok', batch)).rejects.toThrow();
     },
   );
 
@@ -290,12 +347,14 @@ describe('Outreach utils', () => {
     fetchMock.mockReturnValueOnce(okJson({ sent: 1, skipped: [], records: ['first'], remaining: 1 }));
     fetchMock.mockReturnValueOnce(okJson({ sent: 0, skipped: [{ venueId: 'b', venueName: 'B', reason: 'On hold' }], records: [], remaining: 0 }));
     const progress = vi.fn();
-    const result = await dispatchApprovedBatch('tok', batch, drafts, progress);
+    const approvedBatch = { ...batch, venueApprovalRevision: 'rev-1' };
+    const result = await dispatchApprovedBatch('tok', approvedBatch, drafts, progress);
     expect(fetchMock.mock.calls.map(call => String(call[0]).split('/outreach/')[1])).toEqual([
       'approval/gate2', 'batch/preflight', 'batch', 'batch',
     ]);
     const approval = JSON.parse(fetchMock.mock.calls[0][1].body);
-    expect(approval).toMatchObject({ ...batch, approver: 'Josh' });
+    expect(approval).toMatchObject({ ...approvedBatch, approver: 'Josh' });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual(approvedBatch);
     expect(approval.draftFingerprints).toEqual(await Promise.all(drafts.map(draft => fingerprintDraft(draft))));
     expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ dispatchId: 'dispatch' });
     expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({ dispatchId: 'dispatch' });
@@ -324,7 +383,10 @@ describe('Outreach utils', () => {
     if (path !== 'approval/gate2') fetchMock.mockReturnValueOnce(okJson({}));
     if (path === 'batch') fetchMock.mockReturnValueOnce(okJson({ dispatchId: 'dispatch', venueCount: 2 }));
     fetchMock.mockResolvedValueOnce(Response.json({ message: 'Gate approval changed; review the emails again' }, { status: 403 }));
-    await expect(dispatchApprovedBatch('tok', batch, drafts, vi.fn())).rejects.toThrow('Gate approval changed; review the emails again');
+    const refusal = await dispatchApprovedBatch('tok', batch, drafts, vi.fn()).catch((e: Error) => e);
+    expect((refusal as Error).message).toBe('Gate approval changed; review the emails again');
+    // Only a refusal from before the first send call may be reviewed and approved again.
+    expect(refusal instanceof NotDispatchedError).toBe(path !== 'batch');
     expect(fetchMock.mock.calls.at(-1)?.[0]).toContain(path);
   });
 
@@ -356,7 +418,7 @@ describe('Outreach utils', () => {
 
   it('shows a plain-text refusal verbatim', async () => {
     fetchMock.mockResolvedValue(new Response('Gateway refused this request', { status: 502 }));
-    await expect(outreachUtils.approveVenues('tok', batch)).rejects.toThrow('Gateway refused this request');
+    await expect(outreachUtils.approveVenues('tok', batch, firstApproval)).rejects.toThrow('Gateway refused this request');
   });
 
   it('triggers auth:logout event on 401 response', async () => {

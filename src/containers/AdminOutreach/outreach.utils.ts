@@ -47,12 +47,24 @@ export interface IbatchPayload {
   targetWeekend: { start: string; end: string };
   batchId: string;
   venueCustomizations?: IVenueCustomization[];
+  // The Gate 1 revision this run was approved under; Gate 2 and the batch check carry it.
+  venueApprovalRevision?: string;
 }
 
 export interface IvenueApproval {
   batchId: string;
   venueIds: string[];
   approver: string;
+  // Absent on an approval recorded before run revisions (web-jam-back#1299).
+  revision?: string | null;
+}
+
+// The four fields Gate 1 needs to tell this run from the weekend's history.
+export interface IvenueApprovalRequest {
+  venueIds: string[];
+  activeVenueIds: string[];
+  reapproveVenueIds: string[];
+  expectedRevision: string | null;
 }
 
 export interface IdraftFingerprint { venueId: string; subject: string; fingerprint: string }
@@ -121,6 +133,11 @@ export interface IcandidateRadius {
 export interface IweekendRange {
   start: string;
   end: string;
+}
+
+// The one written form of a weekend that the backend's lookups and previews read.
+export function weekendRangeText(weekend: IweekendRange): string {
+  return `${weekend.start} to ${weekend.end}`;
 }
 
 export interface IcalendarGig {
@@ -464,16 +481,23 @@ async function getCandidates(
   return { candidates: body.candidates, weekendGigs: body.weekendGigs ?? [] };
 }
 
+// Another approval was recorded, or a venue dropped out, since this screen read them.
+export class OutreachConflictError extends Error {}
+
+// The emails or the batch check were refused, so no send call was made.
+export class NotDispatchedError extends Error {}
+
 async function responseError(res: Response): Promise<Error> {
+  const ErrorType = res.status === 409 ? OutreachConflictError : Error;
   const fallback = `${res.status} ${res.statusText}`.trim();
   const text = await res.text().catch(() => '');
   try {
     const body: unknown = JSON.parse(text);
     if (body && typeof body === 'object' && 'message' in body && typeof body.message === 'string' && body.message.trim()) {
-      return new Error(body.message);
+      return new ErrorType(body.message);
     }
   } catch { /* Plain-text refusals are also shown verbatim. */ }
-  return new Error(text.trim() || fallback);
+  return new ErrorType(text.trim() || fallback);
 }
 
 async function postOutreach<T>(token: string, path: string, payload: unknown): Promise<T> {
@@ -493,14 +517,36 @@ async function getVenueApproval(token: string, batchId: string): Promise<IvenueA
   if (res.status === 404) return null;
   if (!res.ok) throw await responseError(res);
   const data = await res.json() as IvenueApproval;
-  if (!data || !Array.isArray(data.venueIds) || data.venueIds.some(id => typeof id !== 'string')) {
+  if (!data || !Array.isArray(data.venueIds) || data.venueIds.some(id => typeof id !== 'string')
+    || (data.revision && typeof data.revision !== 'string')) {
     throw new Error('Could not read the stored venue approval. No approval was replaced.');
   }
   return data;
 }
 
-async function approveVenues(token: string, batch: IbatchPayload): Promise<unknown> {
-  return postOutreach(token, 'approval/gate1', { ...batch, approver: 'Josh' });
+// The stored venues are the weekend's history, so the whole history is sent back with this run
+// named inside it. Only a venue in this run that was already pitched is renewed: a stored venue
+// that replied, declined or filled the weekend is in neither list.
+export function venueApprovalRequest(selected: Icandidate[], stored: IvenueApproval | null): IvenueApprovalRequest {
+  const run = selected.map(venue => venue._id);
+  const history = new Set(stored?.venueIds);
+  return {
+    venueIds: [...new Set([...history, ...run])],
+    activeVenueIds: run,
+    reapproveVenueIds: selected.filter(venue => venue.lastPitchDate && history.has(venue._id)).map(venue => venue._id),
+    expectedRevision: stored?.revision || null,
+  };
+}
+
+async function approveVenues(token: string, batch: IbatchPayload, request: IvenueApprovalRequest): Promise<string> {
+  const { batchId, targetWeekend } = batch;
+  const approval = await postOutreach<IvenueApproval>(token, 'approval/gate1', {
+    batchId, targetWeekend, ...request, approver: 'Josh',
+  });
+  if (!approval || typeof approval.revision !== 'string' || !approval.revision) {
+    throw new Error('The venue approval came back without a revision. Nothing can be sent.');
+  }
+  return approval.revision;
 }
 
 async function approveDrafts(token: string, batch: IbatchPayload, draftFingerprints: IdraftFingerprint[]): Promise<unknown> {
@@ -531,16 +577,17 @@ export async function fingerprintDraft(preview: IpitchPreview): Promise<IdraftFi
   return { venueId: preview.venueId, subject: preview.subject, fingerprint };
 }
 
+// The weekend decides which earlier pitches count; targetDates is the wording in the email.
 async function getPreview(
   token: string,
-  venueIds: string[],
-  targetDates: string,
-  bookingPeriod?: string,
+  batch: Pick<IbatchPayload, 'venueIds' | 'targetDates' | 'targetWeekend' | 'bookingPeriod'>,
   customizations?: { customIntro?: string; customBody?: string },
 ): Promise<IpitchPreview[]> {
+  const { venueIds, targetDates, targetWeekend, bookingPeriod } = batch;
   const qs = [
     `venueIds=${venueIds.map(id => encodeURIComponent(id)).join(',')}`,
     `targetDates=${encodeURIComponent(targetDates)}`,
+    `targetWeekend=${encodeURIComponent(weekendRangeText(targetWeekend))}`,
   ];
   if (bookingPeriod) qs.push(`bookingPeriod=${encodeURIComponent(bookingPeriod)}`);
   if (customizations?.customIntro && customizations.customIntro.trim()) {
@@ -558,13 +605,22 @@ async function getPreview(
   return data as IpitchPreview[];
 }
 
+// Any failure up to the dispatch id leaves nothing sent, so the batch can be reviewed again.
+async function approveReviewedEmails(token: string, batch: IbatchPayload, previews: IpitchPreview[]): Promise<string> {
+  const fingerprints = await Promise.all(previews.map(preview => fingerprintDraft(preview)));
+  try {
+    await outreachApi.approveDrafts(token, batch, fingerprints);
+    return (await outreachApi.preflightBatch(token, batch)).dispatchId;
+  } catch (e) {
+    throw new NotDispatchedError((e as Error).message);
+  }
+}
+
 export async function dispatchApprovedBatch(
   token: string, batch: IbatchPayload, previews: IpitchPreview[], onProgress: (result: IbatchResult) => void,
 ): Promise<IbatchResult> {
   if (!hasCompletePreviews(batch.venueIds, previews)) throw new Error('Every email must be previewed before approval.');
-  const fingerprints = await Promise.all(previews.map(preview => fingerprintDraft(preview)));
-  await outreachApi.approveDrafts(token, batch, fingerprints);
-  const { dispatchId } = await outreachApi.preflightBatch(token, batch);
+  const dispatchId = await approveReviewedEmails(token, batch, previews);
   let remaining = batch.venueIds.length;
   const total: IbatchResult = { requested: remaining, sent: 0, skipped: [], records: [], remaining };
   while (remaining > 0) {
