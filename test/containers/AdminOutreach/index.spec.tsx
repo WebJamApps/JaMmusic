@@ -660,8 +660,8 @@ describe('AdminOutreach', () => {
     await openReview();
     expect(screen.getByTestId('stored-venue-approval')).toHaveTextContent('Previously approved venues (2):');
     expect(screen.getByTestId('venue-approval-summary')).toHaveTextContent(
-      '1 of these is not in this run: kept in the weekend’s history, with no new approval and no email. '
-      + 'Confirming approves only the 2 selected venues.',
+      'Confirming approves only the 2 selected venues. 1 previously approved venue is not in this run: '
+      + 'kept in the weekend’s history, with no new approval and no email.',
     );
     await press('outreach-confirm-venues');
     expect(outreachUtils.approveVenues).toHaveBeenCalledWith('tk', expect.anything(), {
@@ -692,6 +692,7 @@ describe('AdminOutreach', () => {
       .mockResolvedValueOnce('rev-2');
     await openReview();
     expect(screen.getByTestId('preview-error').textContent).toBe('Gate 1 changed since it was read');
+    expect(screen.getByTestId('outreach-dialog-status')).toContainElement(screen.getByTestId('preview-error'));
     expect(screen.getByTestId('stored-venue-approval')).toHaveTextContent('Venue C');
     expect(outreachUtils.getPreview).not.toHaveBeenCalled();
     expect(screen.getByTestId('outreach-dialog-send')).toBeDisabled();

@@ -90,7 +90,8 @@ test.describe('Sending the April eligible list past earlier approvals', () => {
     const stored = page.getByTestId('stored-venue-approval');
     await expect(stored).toContainText('Previously approved venues (211):');
     await expect(stored).toContainText(dropped[0].name);
-    await expect(page.getByTestId('venue-approval-summary')).toContainText('18 of these are not in this run');
+    await expect(page.getByTestId('venue-approval-summary')).toBeInViewport();
+    await expect(page.getByTestId('venue-approval-summary')).toContainText('18 previously approved venues are not in this run');
     await expect(page.getByRole('dialog')).toContainText('208 venues selected:');
     await expect(page.getByTestId('outreach-dialog-send')).toBeDisabled();
     expect(posts).toHaveLength(0);
@@ -224,8 +225,10 @@ test.describe('Sending the April eligible list past earlier approvals', () => {
 
     await send.click();
     await expect(page.getByTestId('preview-error')).toContainText('changed since it was read');
+    // The reason is in view without scrolling past the venue names.
+    await expect(page.getByTestId('preview-error')).toBeInViewport();
     await expect(page.getByRole('dialog')).toContainText('207 venues selected:');
-    await expect(page.getByTestId('venue-approval-summary')).toContainText('19 of these are not in this run');
+    await expect(page.getByTestId('venue-approval-summary')).toContainText('19 previously approved venues are not in this run');
     await expect(send).toBeDisabled();
     expect(deliveries).toHaveLength(0);
 
