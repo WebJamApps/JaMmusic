@@ -1,8 +1,6 @@
 import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { Provider } from 'react-redux';
 import { axe } from 'vitest-axe';
-import store from 'src/redux/store/index';
 import { AppTemplate } from 'src/App/AppTemplate';
 import { ThemeProvider, type Theme } from 'src/providers/Theme.provider';
 import { MuiThemeProvider } from 'src/providers/MuiThemeProvider';
@@ -34,11 +32,9 @@ const axeOptions = {
 const renderPage = (page: React.ReactNode) => render(
   <ThemeProvider>
     <MuiThemeProvider>
-      <Provider store={store.store}>
-        <MemoryRouter>
-          <AppTemplate>{page}</AppTemplate>
-        </MemoryRouter>
-      </Provider>
+      <MemoryRouter>
+        <AppTemplate>{page}</AppTemplate>
+      </MemoryRouter>
     </MuiThemeProvider>
   </ThemeProvider>,
 );
