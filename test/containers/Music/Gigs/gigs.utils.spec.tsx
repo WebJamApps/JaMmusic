@@ -722,7 +722,7 @@ describe('gigs.utils', () => {
       });
       expect(result.ok).toBe(false);
       expect(result.message).toBe('Connection dropped');
-      expect(result.requestFailure).toBe('lost');
+      expect(result.requestFailure).toBe('unconfirmed');
     });
 
     it('passes the Facebook Page result through when Instagram fails', async () => {
@@ -747,7 +747,21 @@ describe('gigs.utils', () => {
       const result = await utils.announceGig('token', 'gig-1', {
         announcementId: 'announce-3', caption: 'Test caption', userTags: [],
       });
-      expect(result.requestFailure).toBe('lost');
+      expect(result.requestFailure).toBe('unconfirmed');
+    });
+
+    it.each([
+      [400, 'refused'], [403, 'refused'], [500, 'unconfirmed'], [502, 'unconfirmed'], [503, 'unconfirmed'],
+    ])('reads a JSON %i answer as %s', async (status, requestFailure) => {
+      vi.spyOn(fetchUtils, 'customFetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: 'Application error' }), { status }),
+      );
+
+      const result = await utils.announceGig('token', 'gig-1', {
+        announcementId: 'announce-4', caption: 'Test caption', userTags: [],
+      });
+      expect(result.requestFailure).toBe(requestFailure);
+      expect(result.message).toBe('Application error');
     });
 
     it('sends collaborators and locationId when provided in payload', async () => {

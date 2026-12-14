@@ -616,9 +616,9 @@ export interface AnnounceResponse {
     locationDropped?: string;
   };
   facebook?: FacebookPageResult;
-  // 'refused': the server rejected the request before posting. 'lost': no readable
-  // answer came back, so the posts may or may not have gone out.
-  requestFailure?: 'refused' | 'lost';
+  // 'refused': the server turned the request away before posting. 'unconfirmed': nothing
+  // shows that, so the posts may or may not have gone out.
+  requestFailure?: 'refused' | 'unconfirmed';
 }
 
 export const announceGig = async (
@@ -639,15 +639,17 @@ export const announceGig = async (
     const data = await res.json() as Omit<AnnounceResponse, 'ok' | 'requestFailure'>;
     if (!res.ok) {
       const errorMsg = data.instagram?.error || data.message || `Server error (${res.status})`;
+      // Only a 4xx shows the request was turned away; a server error can follow a post.
+      const requestFailure = res.status >= 400 && res.status < 500 ? 'refused' : 'unconfirmed';
       return {
-        ok: false, message: errorMsg, instagram: { ok: false, error: errorMsg }, requestFailure: 'refused',
+        ok: false, message: errorMsg, instagram: { ok: false, error: errorMsg }, requestFailure,
       };
     }
     return { ok: Boolean(data.instagram?.ok), ...data };
   } catch (err) {
     const msg = (err as Error).message || 'Network error';
     return {
-      ok: false, message: msg, instagram: { ok: false, error: msg }, requestFailure: 'lost',
+      ok: false, message: msg, instagram: { ok: false, error: msg }, requestFailure: 'unconfirmed',
     };
   }
 };

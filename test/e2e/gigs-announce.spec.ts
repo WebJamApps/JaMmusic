@@ -367,6 +367,41 @@ test.describe('Gigs Announce interaction', () => {
     await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
   });
 
+  test('locks Confirm on a server error that does not show the request was refused', async ({ page }) => {
+    await fixture(page);
+
+    await page.route('**/venue/existing', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        json: { _id: 'existing', name: 'Existing Hall' },
+        headers: { 'access-control-allow-origin': '*' },
+      });
+    });
+
+    await page.route('**/gig/gig1/announce', async (route) => {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        json: { message: 'Application error' },
+        headers: { 'access-control-allow-origin': '*' },
+      });
+    });
+
+    await page.getByRole('button', { name: 'Announce', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Announce Gig to Instagram' });
+    const confirmButton = dialog.getByRole('button', { name: 'Confirm', exact: true });
+    await confirmButton.click();
+
+    await expect(dialog.getByRole('status')).toHaveText([
+      'Instagram error: Application error',
+      'Facebook Page: the server did not confirm the result, so the post is unconfirmed. '
+        + 'Check the Page and Instagram before posting again.',
+    ]);
+    await expect(confirmButton).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+  });
+
   test('canceling dialog closes preview without posting', async ({ page }) => {
     await fixture(page);
 

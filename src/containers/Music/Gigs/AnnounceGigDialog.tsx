@@ -176,10 +176,10 @@ export function describePageResult({ facebook, requestFailure }: AnnounceRespons
   if (requestFailure === 'refused') {
     return { severity: 'error', message: 'Facebook Page: not posted, because the server refused the request.' };
   }
-  if (requestFailure === 'lost') {
+  if (requestFailure === 'unconfirmed') {
     return {
       severity: 'warning',
-      message: 'Facebook Page: the server did not answer, so the post is unconfirmed. '
+      message: 'Facebook Page: the server did not confirm the result, so the post is unconfirmed. '
         + 'Check the Page and Instagram before posting again.',
     };
   }
@@ -382,9 +382,11 @@ export function AnnounceGigDialog({
 
     const instagramPosted = Boolean(res.ok || res.instagram?.ok);
     const posted = instagramPosted || res.facebook?.state === 'posted';
-    // The server does not yet refuse a repeat, so another press after a post, or a
-    // possible one, could put it on the Page twice.
-    if (posted || res.facebook?.state === 'unknown' || res.requestFailure === 'lost') {
+    // The server does not yet refuse a repeat, so allow another press only when
+    // Instagram reported no post and the Page certainly has none.
+    const pageHasNoPost = res.requestFailure === 'refused'
+      || res.facebook?.state === 'failed' || res.facebook?.state === 'unconfigured';
+    if (instagramPosted || !pageHasNoPost) {
       hasSubmittedRef.current = true;
       setSendLocked(true);
     }

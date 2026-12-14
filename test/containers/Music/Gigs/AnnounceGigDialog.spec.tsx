@@ -15,6 +15,7 @@ import {
   determineStartingImageUrl,
 } from 'src/containers/Music/Gigs/AnnounceGigDialog';
 import utils, { type AnnounceResponse } from 'src/containers/Music/Gigs/gigs.utils';
+import * as fetchUtils from 'src/lib/fetch.utils';
 import type { Igig } from 'src/providers/Data.provider';
 import type { Iauth } from 'src/providers/Auth.provider';
 import type { Ivenue } from 'src/containers/AdminVenues/admin-venues.utils';
@@ -217,6 +218,7 @@ describe('AnnounceGigDialog', () => {
     vi.spyOn(utils, 'announceGig').mockResolvedValue({
       ok: false,
       instagram: { ok: false, error: 'Instagram account restricted or username invalid' },
+      facebook: { state: 'failed', error: 'Session has expired' },
     });
 
     render(
@@ -238,7 +240,7 @@ describe('AnnounceGigDialog', () => {
     });
 
     // The dialog stays open so user can correct input and retry
-    expect(screen.getByRole('button', { name: /Confirm/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Confirm/i })).toBeEnabled();
   });
 
   it('calls onClose when Cancel button is clicked', () => {
@@ -1269,7 +1271,8 @@ describe('AnnounceGigDialog', () => {
     it.each<[string, AnnounceResponse]>([
       ['the Page posted', { ok: false, instagram: instagramFailed, facebook: { state: 'posted' } }],
       ['the Page is unconfirmed', { ok: false, instagram: instagramFailed, facebook: { state: 'unknown' } }],
-      ['the answer was lost', { ok: false, message: 'Failed to fetch', requestFailure: 'lost' }],
+      ['the request is unconfirmed', { ok: false, message: 'Failed to fetch', requestFailure: 'unconfirmed' }],
+      ['Instagram failed and no Page result came back', { ok: false, instagram: instagramFailed }],
       ['Instagram posted', { ok: true, instagram: instagramPosted, facebook: { state: 'failed' } }],
     ])('locks Confirm when %s', async (_label, response) => {
       vi.spyOn(utils, 'announceGig').mockResolvedValue(response);
@@ -1277,6 +1280,31 @@ describe('AnnounceGigDialog', () => {
       fireEvent.click(confirm());
       await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument());
       expect(confirm()).toBeDisabled();
+    });
+
+    it.each<[string, AnnounceResponse]>([
+      ['Facebook refused the Page post', { ok: false, instagram: instagramFailed, facebook: { state: 'failed' } }],
+      ['the Page is not configured', { ok: false, instagram: instagramFailed, facebook: { state: 'unconfigured' } }],
+      ['the server refused the request', { ok: false, message: 'bad tag', requestFailure: 'refused' }],
+    ])('leaves Confirm enabled when Instagram failed and %s', async (_label, response) => {
+      const spy = vi.spyOn(utils, 'announceGig').mockResolvedValue(response);
+      renderDialog();
+      fireEvent.click(confirm());
+      await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(confirm()).toBeEnabled());
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    });
+
+    it('locks Confirm on a JSON server error, which can follow a post', async () => {
+      vi.spyOn(fetchUtils, 'customFetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: 'Application error' }), { status: 503 }),
+      );
+      const { onSuccess } = renderDialog();
+      fireEvent.click(confirm());
+      expect(await screen.findByText(/the post is unconfirmed/)).toBeInTheDocument();
+      expect(screen.getByText('Instagram error: Application error')).toBeInTheDocument();
+      expect(confirm()).toBeDisabled();
+      expect(onSuccess).not.toHaveBeenCalled();
     });
 
     it('counts a Page post as announced when Instagram failed', async () => {
@@ -1301,8 +1329,10 @@ describe('AnnounceGigDialog', () => {
       expect(screen.queryByRole('button', { name: /Copy caption/i })).not.toBeInTheDocument();
     });
 
-    it('says the post is unconfirmed when the server does not answer', async () => {
-      vi.spyOn(utils, 'announceGig').mockResolvedValue({ ok: false, message: 'Failed to fetch', requestFailure: 'lost' });
+    it('says the post is unconfirmed when the server does not confirm the request', async () => {
+      vi.spyOn(utils, 'announceGig').mockResolvedValue({
+        ok: false, message: 'Failed to fetch', requestFailure: 'unconfirmed',
+      });
       renderDialog();
       fireEvent.click(confirm());
       expect(await screen.findByText(/the post is unconfirmed. Check the Page and Instagram/)).toBeInTheDocument();
