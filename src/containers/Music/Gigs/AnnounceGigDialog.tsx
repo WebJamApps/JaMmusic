@@ -12,7 +12,7 @@ import { Editor } from '@tinymce/tinymce-react';
 import type { Igig } from 'src/providers/Data.provider';
 import type { Iauth } from 'src/providers/Auth.provider';
 import { generateStartingCaption, htmlCaptionToText, formatPlainDate } from './caption-generator';
-import utils, { type AnnouncePayload } from './gigs.utils';
+import utils, { type AnnouncePayload, type AnnounceResponse } from './gigs.utils';
 
 export interface PostedPictureInfo {
   postedDate: Date;
@@ -158,6 +158,59 @@ export function determineStartingImageUrl(
   return gigPromo || '';
 }
 
+type StatusSeverity = 'success' | 'warning' | 'error';
+
+interface Status {
+  message: string;
+  severity: StatusSeverity;
+}
+
+const STATUS_COLORS: Record<StatusSeverity, { backgroundColor: string; color: string }> = {
+  success: { backgroundColor: '#e8f5e9', color: '#2e7d32' },
+  warning: { backgroundColor: '#fff3e0', color: '#8a4b00' },
+  error: { backgroundColor: '#ffebee', color: '#c62828' },
+};
+
+// The duo's Facebook Page result, whatever happened on Instagram.
+export function describePageResult({ facebook, requestFailure }: AnnounceResponse): Status {
+  if (requestFailure === 'refused') {
+    return { severity: 'error', message: 'Facebook Page: not posted, because the server refused the request.' };
+  }
+  if (requestFailure === 'lost') {
+    return {
+      severity: 'warning',
+      message: 'Facebook Page: the server did not answer, so the post is unconfirmed. '
+        + 'Check the Page and Instagram before posting again.',
+    };
+  }
+  if (!facebook) return { severity: 'warning', message: 'Facebook Page: no result was returned. Check the Page.' };
+  if (facebook.state === 'posted') {
+    const dropped = facebook.placeDropped ? ` without the location: ${facebook.placeDropped}` : '.';
+    return { severity: 'success', message: `Facebook Page: posted${dropped}` };
+  }
+  if (facebook.state === 'unconfigured') return { severity: 'error', message: 'Facebook Page not configured' };
+  if (facebook.state === 'unknown') {
+    return {
+      severity: 'warning',
+      message: facebook.error || 'Facebook did not confirm the post. Check the Page before posting again.',
+    };
+  }
+  return { severity: 'error', message: `Facebook Page error: ${facebook.error || 'the post failed'}` };
+}
+
+function StatusBanner({ message, severity }: Status) {
+  return (
+    <Box
+      role="status"
+      sx={{
+        p: 1.5, mb: 2, borderRadius: '4px', fontWeight: 500, ...STATUS_COLORS[severity],
+      }}
+    >
+      {message}
+    </Box>
+  );
+}
+
 export interface AnnounceGigDialogProps {
   gig: Igig | null;
   gigs?: Igig[];
@@ -186,6 +239,8 @@ export function AnnounceGigDialog({
   const [copyMessage, setCopyMessage] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
   const [statusSeverity, setStatusSeverity] = useState<'success' | 'error' | null>(null);
+  const [pageStatus, setPageStatus] = useState<Status | null>(null);
+  const [sendLocked, setSendLocked] = useState(false);
   const [failedUrls, setFailedUrls] = useState<string[]>([]);
 
   const captionEditedRef = useRef(false);
@@ -195,6 +250,7 @@ export function AnnounceGigDialog({
   const hasSubmittedRef = useRef(false);
   const prevGigIdRef = useRef<string | null>(null);
   const prevOpenRef = useRef<boolean>(false);
+  const announcementRef = useRef<{ request: string; id: string } | null>(null);
 
   const loadedGigs = gigs || [];
   const activeGig = (gigs && gig?._id ? gigs.find((g) => g._id === gig._id) : null) || gig;
@@ -222,6 +278,9 @@ export function AnnounceGigDialog({
     locationEditedRef.current = false;
     imageEditedRef.current = false;
     hasSubmittedRef.current = false;
+    announcementRef.current = null;
+    setPageStatus(null);
+    setSendLocked(false);
     setFailedUrls([]);
 
     const defaultPhoto = getDefaultPromoUrl();
@@ -299,8 +358,9 @@ export function AnnounceGigDialog({
     setSubmitting(true);
     setStatusMessage('');
     setStatusSeverity(null);
+    setPageStatus(null);
 
-    const payload: AnnouncePayload = {
+    const content: Omit<AnnouncePayload, 'announcementId'> = {
       caption,
       imageUrl: imageValidation.url || undefined,
       userTags: [mariaTag.trim(), venueTag.trim()],
@@ -308,13 +368,32 @@ export function AnnounceGigDialog({
       locationId: location.trim() || undefined,
     };
 
-    const res = await utils.announceGig(auth.token, gig._id, payload);
-    setSubmitting(false);
+    // The same request keeps its ID when it is sent again; a changed one gets a new ID.
+    const request = JSON.stringify(content);
+    if (announcementRef.current?.request !== request) {
+      announcementRef.current = { request, id: crypto.randomUUID() };
+    }
 
-    if (res.ok || res.instagram?.ok) {
+    const res = await utils.announceGig(auth.token, gig._id, {
+      announcementId: announcementRef.current.id, ...content,
+    });
+    setSubmitting(false);
+    setPageStatus(describePageResult(res));
+
+    const instagramPosted = Boolean(res.ok || res.instagram?.ok);
+    const posted = instagramPosted || res.facebook?.state === 'posted';
+    // The server does not yet refuse a repeat, so another press after a post, or a
+    // possible one, could put it on the Page twice.
+    if (posted || res.facebook?.state === 'unknown' || res.requestFailure === 'lost') {
       hasSubmittedRef.current = true;
+      setSendLocked(true);
+    }
+    if (posted) {
       setSubmittedSuccessfully(true);
-      const nowIso = new Date().toISOString();
+      onSuccess?.(new Date().toISOString());
+    }
+
+    if (instagramPosted) {
       setStatusSeverity('success');
       if (res.instagram?.locationDropped) {
         const dropReason = res.instagram.locationDropped ? `: ${res.instagram.locationDropped}` : '';
@@ -322,7 +401,6 @@ export function AnnounceGigDialog({
       } else {
         setStatusMessage('Gig announced successfully to Instagram!');
       }
-      onSuccess?.(nowIso);
     } else {
       setStatusSeverity('error');
       const errText = res.instagram?.error || res.message || 'Instagram announce failed';
@@ -371,21 +449,8 @@ export function AnnounceGigDialog({
         Announce Gig to Instagram
       </DialogTitle>
       <DialogContent dividers>
-        {statusMessage && (
-          <Box
-            role="status"
-            sx={{
-              p: 1.5,
-              mb: 2,
-              borderRadius: '4px',
-              backgroundColor: statusSeverity === 'success' ? '#e8f5e9' : '#ffebee',
-              color: statusSeverity === 'success' ? '#2e7d32' : '#c62828',
-              fontWeight: 500,
-            }}
-          >
-            {statusMessage}
-          </Box>
-        )}
+        {statusMessage && <StatusBanner message={statusMessage} severity={statusSeverity ?? 'error'} />}
+        {pageStatus && <StatusBanner {...pageStatus} />}
 
         {submittedSuccessfully && (
           <Box
@@ -633,13 +698,13 @@ export function AnnounceGigDialog({
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={submitting}>
-          {submittedSuccessfully ? 'Close' : 'Cancel'}
+          {sendLocked ? 'Close' : 'Cancel'}
         </Button>
         <Button
           variant="contained"
           color="primary"
           id="announce-confirm-button"
-          disabled={submitting || !caption.trim() || submittedSuccessfully || !imageValidation.valid}
+          disabled={submitting || !caption.trim() || sendLocked || !imageValidation.valid}
           onClick={handleConfirm}
         >
           {submitting ? 'Confirming...' : 'Confirm'}

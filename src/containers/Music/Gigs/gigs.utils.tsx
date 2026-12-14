@@ -590,11 +590,20 @@ export const fetchVenue = async (token: string, venueId: string): Promise<Ivenue
 };
 
 export interface AnnouncePayload {
+  // The server posts to the duo's Facebook Page only when it receives one.
+  announcementId: string;
   caption: string;
   imageUrl?: string;
   userTags: string[];
   collaborators?: string[];
   locationId?: string;
+}
+
+export interface FacebookPageResult {
+  state: 'posted' | 'failed' | 'unconfigured' | 'unknown';
+  id?: string;
+  error?: string;
+  placeDropped?: string;
 }
 
 export interface AnnounceResponse {
@@ -606,6 +615,10 @@ export interface AnnounceResponse {
     error?: string;
     locationDropped?: string;
   };
+  facebook?: FacebookPageResult;
+  // 'refused': the server rejected the request before posting. 'lost': no readable
+  // answer came back, so the posts may or may not have gone out.
+  requestFailure?: 'refused' | 'lost';
 }
 
 export const announceGig = async (
@@ -623,18 +636,19 @@ export const announceGig = async (
       },
       body: JSON.stringify(payload),
     });
-    const data = await res.json() as {
-      message?: string;
-      instagram?: { ok: boolean; id?: string; error?: string; locationDropped?: string };
-    };
+    const data = await res.json() as Omit<AnnounceResponse, 'ok' | 'requestFailure'>;
     if (!res.ok) {
       const errorMsg = data.instagram?.error || data.message || `Server error (${res.status})`;
-      return { ok: false, message: errorMsg, instagram: { ok: false, error: errorMsg } };
+      return {
+        ok: false, message: errorMsg, instagram: { ok: false, error: errorMsg }, requestFailure: 'refused',
+      };
     }
     return { ok: Boolean(data.instagram?.ok), ...data };
   } catch (err) {
     const msg = (err as Error).message || 'Network error';
-    return { ok: false, message: msg, instagram: { ok: false, error: msg } };
+    return {
+      ok: false, message: msg, instagram: { ok: false, error: msg }, requestFailure: 'lost',
+    };
   }
 };
 

@@ -14,7 +14,7 @@ import {
   buildPictureStripUrls,
   determineStartingImageUrl,
 } from 'src/containers/Music/Gigs/AnnounceGigDialog';
-import utils from 'src/containers/Music/Gigs/gigs.utils';
+import utils, { type AnnounceResponse } from 'src/containers/Music/Gigs/gigs.utils';
 import type { Igig } from 'src/providers/Data.provider';
 import type { Iauth } from 'src/providers/Auth.provider';
 import type { Ivenue } from 'src/containers/AdminVenues/admin-venues.utils';
@@ -201,6 +201,7 @@ describe('AnnounceGigDialog', () => {
 
     await waitFor(() => {
       expect(announceSpy).toHaveBeenCalledWith('test-token', 'gig-123', {
+        announcementId: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/),
         caption: expect.stringContaining('Josh & Maria'),
         imageUrl: 'https://example.com/promo.jpg',
         userTags: ['chemmariasherman', ''],
@@ -376,6 +377,7 @@ describe('AnnounceGigDialog', () => {
 
     await waitFor(() => {
       expect(announceSpy).toHaveBeenCalledWith('test-token', 'gig-123', {
+        announcementId: expect.any(String),
         caption: '<p>Admin custom edited caption</p>',
         imageUrl: 'https://example.com/promo.jpg',
         userTags: ['chemmariasherman', 'admin_chosen_tag'],
@@ -1224,6 +1226,123 @@ describe('AnnounceGigDialog', () => {
           imageUrl: 'https://dl.dropboxusercontent.com/scl/fi/test/photo.jpg?dl=0',
         }),
       ));
+    });
+  });
+
+  describe('Facebook Page result', () => {
+    const instagramPosted = { ok: true, id: 'ig-1' };
+    const instagramFailed = { ok: false, error: 'Instagram refused the picture' };
+    const UNCONFIRMED = 'Facebook did not confirm the post. Check the Page before posting again.';
+
+    const renderDialog = (onSuccess = vi.fn()) => {
+      vi.spyOn(utils, 'fetchVenue').mockResolvedValue(null);
+      const view = render(
+        <AnnounceGigDialog gig={sampleGig} open onClose={vi.fn()} auth={mockAuth} onSuccess={onSuccess} />,
+      );
+      return { ...view, onSuccess };
+    };
+    const confirm = () => screen.getByRole('button', { name: /Confirm/i });
+    const sentId = (spy: { mock: { calls: Parameters<typeof utils.announceGig>[] } }, call: number) => (
+      spy.mock.calls[call][2].announcementId
+    );
+
+    it.each<[string, AnnounceResponse['facebook'], string]>([
+      ['posted', { state: 'posted', id: 'fb-1' }, 'Facebook Page: posted.'],
+      ['posted without its place', { state: 'posted', id: 'fb-1', placeDropped: 'Invalid parameter' },
+        'Facebook Page: posted without the location: Invalid parameter'],
+      ['refused by Facebook', { state: 'failed', error: 'Session has expired' }, 'Facebook Page error: Session has expired'],
+      ['failed with no reason', { state: 'failed' }, 'Facebook Page error: the post failed'],
+      ['not configured', { state: 'unconfigured', error: 'Facebook Page not configured' }, 'Facebook Page not configured'],
+      ['unconfirmed', { state: 'unknown', error: UNCONFIRMED }, UNCONFIRMED],
+      ['unconfirmed with no text', { state: 'unknown' }, UNCONFIRMED],
+      ['missing', undefined, 'Facebook Page: no result was returned. Check the Page.'],
+    ])('shows a Page result that is %s, whether Instagram posted or not', async (_label, facebook, message) => {
+      for (const instagram of [instagramPosted, instagramFailed]) {
+        vi.spyOn(utils, 'announceGig').mockResolvedValue({ ok: instagram.ok, instagram, facebook });
+        const { unmount } = renderDialog();
+        fireEvent.click(confirm());
+        expect(await screen.findByText(message)).toBeInTheDocument();
+        unmount();
+      }
+    });
+
+    it.each<[string, AnnounceResponse]>([
+      ['the Page posted', { ok: false, instagram: instagramFailed, facebook: { state: 'posted' } }],
+      ['the Page is unconfirmed', { ok: false, instagram: instagramFailed, facebook: { state: 'unknown' } }],
+      ['the answer was lost', { ok: false, message: 'Failed to fetch', requestFailure: 'lost' }],
+      ['Instagram posted', { ok: true, instagram: instagramPosted, facebook: { state: 'failed' } }],
+    ])('locks Confirm when %s', async (_label, response) => {
+      vi.spyOn(utils, 'announceGig').mockResolvedValue(response);
+      renderDialog();
+      fireEvent.click(confirm());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument());
+      expect(confirm()).toBeDisabled();
+    });
+
+    it('counts a Page post as announced when Instagram failed', async () => {
+      vi.spyOn(utils, 'announceGig').mockResolvedValue({
+        ok: false, instagram: instagramFailed, facebook: { state: 'posted', id: 'fb-1' },
+      });
+      const { onSuccess } = renderDialog();
+      fireEvent.click(confirm());
+      expect(await screen.findByRole('button', { name: /Copy caption/i })).toBeInTheDocument();
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Instagram error: Instagram refused the picture')).toBeInTheDocument();
+    });
+
+    it('does not count an unconfirmed Page post as announced', async () => {
+      vi.spyOn(utils, 'announceGig').mockResolvedValue({
+        ok: false, instagram: instagramFailed, facebook: { state: 'unknown' },
+      });
+      const { onSuccess } = renderDialog();
+      fireEvent.click(confirm());
+      await screen.findByText(UNCONFIRMED);
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: /Copy caption/i })).not.toBeInTheDocument();
+    });
+
+    it('says the post is unconfirmed when the server does not answer', async () => {
+      vi.spyOn(utils, 'announceGig').mockResolvedValue({ ok: false, message: 'Failed to fetch', requestFailure: 'lost' });
+      renderDialog();
+      fireEvent.click(confirm());
+      expect(await screen.findByText(/the post is unconfirmed. Check the Page and Instagram/)).toBeInTheDocument();
+    });
+
+    it('sends the same ID for the same request and a new one for a changed request', async () => {
+      const spy = vi.spyOn(utils, 'announceGig').mockResolvedValue({
+        ok: false, message: 'userTags must contain usernames', requestFailure: 'refused',
+      });
+      renderDialog();
+      const press = async (times: number) => {
+        fireEvent.click(confirm());
+        await waitFor(() => expect(spy).toHaveBeenCalledTimes(times));
+        await waitFor(() => expect(confirm()).toBeEnabled());
+      };
+      await press(1);
+      expect(screen.getByText('Facebook Page: not posted, because the server refused the request.')).toBeInTheDocument();
+      await press(2);
+      fireEvent.change(screen.getByLabelText('Venue Instagram Tag'), { target: { value: 'another_venue' } });
+      await press(3);
+      expect(sentId(spy, 1)).toBe(sentId(spy, 0));
+      expect(sentId(spy, 2)).not.toBe(sentId(spy, 1));
+    });
+
+    it('starts over, with a new ID, when the preview is opened again', async () => {
+      const spy = vi.spyOn(utils, 'announceGig').mockResolvedValue({
+        ok: true, instagram: instagramPosted, facebook: { state: 'posted' },
+      });
+      vi.spyOn(utils, 'fetchVenue').mockResolvedValue(null);
+      const props = { gig: sampleGig, onClose: vi.fn(), auth: mockAuth };
+      const { rerender } = render(<AnnounceGigDialog {...props} open />);
+      fireEvent.click(confirm());
+      await screen.findByText('Facebook Page: posted.');
+      rerender(<AnnounceGigDialog {...props} open={false} />);
+      rerender(<AnnounceGigDialog {...props} open />);
+      expect(screen.queryByText('Facebook Page: posted.')).not.toBeInTheDocument();
+      expect(confirm()).toBeEnabled();
+      fireEvent.click(confirm());
+      await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+      expect(sentId(spy, 1)).not.toBe(sentId(spy, 0));
     });
   });
 });
