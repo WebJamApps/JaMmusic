@@ -2,7 +2,7 @@ import { webcrypto, createHash } from 'node:crypto';
 import outreachUtils, {
   clampRadiusMiles, dispatchApprovedBatch, fingerprintDraft,
   parseWeekendRange, resolveInitialTargetWeekend, resolveOutreachWeekendRange, resolveBookedRecordRange,
-  resolveReportWeekendRange, resolveGigDateYmd, isWeekendBooked, isWeekendActive, describeWeekendGig,
+  resolveReportWeekendRange, resolveGigDateYmd, resolveCalendarDates, isWeekendBooked, isWeekendActive, describeWeekendGig,
   venueApprovalRequest, NotDispatchedError, OutreachConflictError,
   type IpendingReply, type IreportSummary, type IcalendarGig,
 } from 'src/containers/AdminOutreach/outreach.utils';
@@ -548,15 +548,19 @@ describe('Outreach utils', () => {
         targetWeekend: { start: '2026-12-04', end: '2026-12-06' },
       };
 
-      expect(isWeekendBooked(octWeekend, [vaGig], [], venuesMap)).toBe(true);
-      expect(isWeekendBooked(novWeekend, [], [bookedRec], venuesMap)).toBe(true);
+      // A gig with no usable date is left out rather than matching a weekend.
+      const calendarDates = resolveCalendarDates([vaGig, { datetime: 'invalid-date' }, { datetime: null }], venuesMap);
+      expect(calendarDates).toEqual(['2026-10-16']);
+      expect(isWeekendBooked(octWeekend, calendarDates, [])).toBe(true);
+      expect(isWeekendBooked(novWeekend, calendarDates, [])).toBe(false);
+      expect(isWeekendBooked(novWeekend, [], [bookedRec])).toBe(true);
       expect(isWeekendBooked({ start: '2026-12-04', end: '2026-12-06' }, [], [targetFilledRec])).toBe(false);
 
-      expect(isWeekendActive(octWeekend, [vaGig], [], { today: '2026-10-01', venuesMap })).toBe(false);
-      expect(isWeekendActive(novWeekend, [], [bookedRec], { today: '2026-10-01', venuesMap })).toBe(false);
+      expect(isWeekendActive(octWeekend, calendarDates, [], { today: '2026-10-01' })).toBe(false);
+      expect(isWeekendActive(novWeekend, [], [bookedRec], { today: '2026-10-01' })).toBe(false);
       expect(isWeekendActive({ start: '2026-10-09', end: '2026-10-11' }, [], [], { today: '2026-10-12' })).toBe(false);
       expect(isWeekendActive({ start: '2026-10-09', end: '2026-10-11' }, [], [], { today: '2026-10-11' })).toBe(true);
-      expect(isWeekendActive(null, [vaGig], [bookedRec], { today: '2026-12-06' })).toBe(true);
+      expect(isWeekendActive(null, calendarDates, [bookedRec], { today: '2026-12-06' })).toBe(true);
     });
   });
 });

@@ -378,17 +378,21 @@ export function rangesOverlap(a: IweekendRange, b: IweekendRange): boolean {
   return a.start <= b.end && b.start <= a.end;
 }
 
+// Formatting a date in a venue's timezone is slow, and every pitch is checked against every gig,
+// so the dates are worked out once per calendar instead of once per pitch.
+export function resolveCalendarDates(
+  gigs: IcalendarGig[],
+  venuesMap?: Record<string, { usState?: string }>,
+): string[] {
+  return gigs.map((gig) => resolveGigDateYmd(gig, venuesMap)).filter((ymd): ymd is string => ymd !== null);
+}
+
 export function isWeekendBooked(
   range: IweekendRange,
-  gigs: IcalendarGig[],
+  calendarDates: string[],
   bookedRecords: IpendingReply[],
-  venuesMap?: Record<string, { usState?: string }>,
 ): boolean {
-  const hasCalendarGig = gigs.some((gig) => {
-    const gigYmd = resolveGigDateYmd(gig, venuesMap);
-    return gigYmd !== null && gigYmd >= range.start && gigYmd <= range.end;
-  });
-  if (hasCalendarGig) return true;
+  if (calendarDates.some((ymd) => ymd >= range.start && ymd <= range.end)) return true;
 
   return bookedRecords.some((record) => {
     if (record.status !== 'booked') return false;
@@ -399,14 +403,14 @@ export function isWeekendBooked(
 
 export function isWeekendActive(
   range: IweekendRange | null,
-  gigs: IcalendarGig[],
+  calendarDates: string[],
   bookedRecords: IpendingReply[],
-  options?: { today?: string; venuesMap?: Record<string, { usState?: string }> },
+  options?: { today?: string },
 ): boolean {
   if (!range) return true;
   const today = options?.today ?? formatLocalYmd(new Date());
   if (range.end < today) return false;
-  return !isWeekendBooked(range, gigs, bookedRecords, options?.venuesMap);
+  return !isWeekendBooked(range, calendarDates, bookedRecords);
 }
 
 export const DEFAULT_RADIUS_MILES = 25;

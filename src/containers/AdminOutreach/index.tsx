@@ -1,5 +1,5 @@
 import {
-  useCallback, useContext, useEffect, useState, useRef,
+  useCallback, useContext, useEffect, useMemo, useState, useRef,
 } from 'react';
 import {
   Box, Typography, TextField, Button, Checkbox, FormControlLabel,
@@ -26,7 +26,7 @@ import outreachUtils, {
   DEFAULT_RADIUS_MILES, MIN_RADIUS_MILES, MAX_RADIUS_MILES, formatLocalYmd,
   resolveInitialTargetWeekend, resolveOutreachWeekendRange, resolveReportWeekendRange,
   getReplyTargetWeekendKey, isWeekendActive, describeWeekendGig, mergeWeekendGigs,
-  resolveGigDateYmd, venueApprovalRequest, weekendRangeText, OutreachConflictError, NotDispatchedError,
+  resolveGigDateYmd, resolveCalendarDates, venueApprovalRequest, weekendRangeText, OutreachConflictError, NotDispatchedError,
 } from './outreach.utils';
 import { OutreachDialog } from './OutreachDialog';
 
@@ -170,6 +170,7 @@ export function AdminOutreach() {
   const reviewVersion = useRef(0);
   const sendInFlight = useRef(false);
   const [existingGigs, setExistingGigs] = useState<IcalendarGig[]>([]);
+  const calendarDates = useMemo(() => resolveCalendarDates(existingGigs, venuesMap), [existingGigs, venuesMap]);
   // False until the calendar has loaded once; an empty list before then means unknown.
   const [calendarLoaded, setCalendarLoaded] = useState(false);
   // True when the last lookup filtered and selected venues without the calendar.
@@ -710,17 +711,17 @@ export function AdminOutreach() {
   const isOutreachRecordVisible = (record: IpendingReply) =>
     showBookedAndPast || isWeekendActive(
       resolveOutreachWeekendRange(record),
-      existingGigs,
+      calendarDates,
       bookedOutreachRecords,
-      { today: todayYmd, venuesMap },
+      { today: todayYmd },
     );
 
   const isReportVisible = (report: IreportSummary) =>
     showBookedAndPast || isWeekendActive(
       resolveReportWeekendRange(report),
-      existingGigs,
+      calendarDates,
       bookedOutreachRecords,
-      { today: todayYmd, venuesMap },
+      { today: todayYmd },
     );
 
   const visibleAwaitingReplyCampaigns = awaitingReplyCampaigns.filter((r) => isOutreachRecordVisible(r));

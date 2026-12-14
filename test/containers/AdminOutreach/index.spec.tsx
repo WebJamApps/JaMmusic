@@ -2348,9 +2348,14 @@ describe('AdminOutreach', () => {
         fireEvent.change(weekendFilter, { target: { value: '2026-11-13 to 2026-11-15' } });
       });
       expect(screen.getByText(/Awaiting Reply \(1\)/)).toBeInTheDocument();
+      const formatDate = vi.spyOn(Date.prototype, 'toLocaleDateString');
       await act(async () => { fireEvent.click(toggle); });
       expect(toggle).not.toBeChecked();
       expect(screen.getByText(/Awaiting Reply \(4\)/)).toBeInTheDocument();
+      // Hiding weekends again reuses the calendar's dates: with hundreds of pitches and gigs,
+      // formatting them on every redraw froze the page for seconds.
+      expect(formatDate.mock.calls.filter(([locale]) => locale === 'en-CA')).toEqual([]);
+      formatDate.mockRestore();
     });
 
     it('shows a scoped empty message in Stored Run Reports when all reports are booked or past', async () => {
