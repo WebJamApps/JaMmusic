@@ -759,6 +759,24 @@ describe('AdminOutreach', () => {
     expect(outreachUtils.sendBatch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['the list cannot be refreshed', () => Promise.reject(new Error('lookup down')), 'The venue list could not be refreshed: lookup down.'],
+    ['no venue is left', () => Promise.resolve(lookup([])), 'None of the selected venues can be pitched now.'],
+  ])('withdraws the confirmation when the stored approval changed and %s', async (_case, refresh, explanation) => {
+    outreachUtils.getVenueApproval = vi.fn().mockResolvedValue({
+      batchId: 'stored', venueIds: ['c2'], approver: 'Josh', revision: 'rev-0',
+    });
+    outreachUtils.approveVenues = vi.fn().mockRejectedValue(new OutreachConflictError('Gate 1 changed since it was read.'));
+    await openReview();
+    expect(screen.getByTestId('outreach-confirm-venues')).toBeEnabled();
+    outreachUtils.getCandidates = vi.fn().mockImplementation(refresh);
+    await press('outreach-confirm-venues');
+    expect(screen.getByTestId('preview-error')).toHaveTextContent(`Gate 1 changed since it was read. ${explanation}`);
+    expect(screen.queryByTestId('outreach-confirm-venues')).toBeNull();
+    expect(screen.getByTestId('outreach-dialog-send')).toBeDisabled();
+    expect(outreachUtils.approveVenues).toHaveBeenCalledTimes(1);
+  });
+
   it('offers nothing to approve when the list cannot be refreshed or no venue is left', async () => {
     outreachUtils.preflightBatch = vi.fn().mockRejectedValue(new Error('Batch refused.'));
     await openReview();

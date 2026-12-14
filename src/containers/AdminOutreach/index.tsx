@@ -512,6 +512,8 @@ export function AdminOutreach() {
   // have changed. Read both again and ask for approval of the venues that can still be pitched.
   const reviewAgain = async (reason: string, batch: IbatchPayload) => {
     const version = ++reviewVersion.current;
+    // Nothing can be confirmed until both reads succeed and leave a venue to pitch.
+    setNeedsVenueConfirmation(false);
     setPreviews([]);
     setPreviewLoading(true);
     setPreviewError(reason);
