@@ -74,7 +74,6 @@ export function EditVenueDialog({
           audienceAttention: venue.audienceAttention || '',
           personalFavorite: !!venue.personalFavorite,
           familyNearby: !!venue.familyNearby,
-          lastVerified: venue.lastVerified ? venue.lastVerified.substring(0, 10) : '',
           notes: venue.notes || '',
           templateOverride: venue.templateOverride || '',
           gigInterval: venue.gigInterval ?? 0,
@@ -104,7 +103,6 @@ export function EditVenueDialog({
           audienceAttention: '',
           personalFavorite: false,
           familyNearby: false,
-          lastVerified: '',
           notes: '',
           templateOverride: '',
           gigInterval: 0,
@@ -549,17 +547,6 @@ export function EditVenueDialog({
           </Box>
           <Help field="familyNearby" />
         </FormGroup>
-        <TextField
-          label="Last Verified"
-          type="date"
-          fullWidth
-          slotProps={{ inputLabel: { shrink: true } }}
-          value={form.lastVerified || ''}
-          onChange={(e) => set('lastVerified', e.target.value)}
-          sx={{ marginBottom: 1, marginTop: 2 }}
-          data-testid="edit-venue-lastverified"
-        />
-        <Help field="lastVerified" />
         <TextField label="Notes" fullWidth multiline rows={6} value={form.notes || ''} onChange={(e) => set('notes', e.target.value)}
           sx={{ marginTop: 2 }} data-testid="edit-venue-notes" />
         {notice && <Typography color="info.main" sx={{ marginTop: 1 }} data-testid="edit-venue-notice">{notice}</Typography>}
