@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 
 const venues = [
-  { _id: 'venue-a', name: 'First Venue', city: 'Salem', usState: 'VA', venueType: 'Originals', email: 'first@example.com' },
+  {
+    _id: 'venue-a', name: 'First Venue', city: 'Salem', usState: 'VA', venueType: 'Originals', email: 'first@example.com',
+    lastPitchDate: '2026-10-10T12:00:00.000Z',
+  },
   { _id: 'venue-b', name: 'Second Venue', city: 'Roanoke', usState: 'VA', venueType: 'Originals', email: 'second@example.com' },
 ];
 const drafts = venues.map(venue => ({
@@ -45,11 +48,15 @@ for (const refusal of [false, true]) {
       if (path === '/user/user-123') body = { userType: 'Developer', email: 'admin@example.com' };
       else if (path === '/venue' || path === '/outreach/candidates') body = venues;
       else if (path.startsWith('/outreach/approval/gate1') && method === 'GET') {
-        body = { batchId: '2027-03-19-to-2027-03-21', venueIds: ['venue-a'], approver: 'Josh' };
+        body = {
+          batchId: '2027-03-19-to-2027-03-21', venueIds: ['venue-a', 'venue-replied'], approver: 'Josh', revision: 'rev-stored',
+        };
       }
+      else if (path === '/outreach/approval/gate1') body = { revision: 'rev-run' };
       else if (path === '/outreach/preview') {
         const query = new URL(route.request().url()).searchParams;
         expect(query.get('targetDates')).toBe('Mar 19-21');
+        expect(query.get('targetWeekend')).toBe('2027-03-19 to 2027-03-21');
         expect(query.get('bookingPeriod')).toBe('spring 2027');
         body = drafts;
       }
@@ -83,7 +90,12 @@ for (const refusal of [false, true]) {
     if (refusal) {
       await expect(page.getByTestId('preview-error')).toHaveText('Gate 2 copy changed; review every email again');
       expect(chunks).toBe(0);
+      // The list and the stored approval are read again, and the venues need approval once more.
+      await expect(page.getByTestId('stored-venue-approval')).toContainText('First Venue');
       await expect(page.getByTestId('outreach-dialog-send')).toBeDisabled();
+      await page.getByTestId('outreach-confirm-venues').click();
+      await expect(page.getByTestId('outreach-dialog-send')).toBeEnabled();
+      expect(writes.map(write => write.path).slice(3)).toEqual(['/outreach/approval/gate1']);
     } else {
       await expect(page.getByTestId('outreach-result')).toContainText('Batch complete');
       await expect(page.getByTestId('outreach-result')).toContainText('Sent 2 of 2');
@@ -95,7 +107,12 @@ for (const refusal of [false, true]) {
     expect(writes.slice(0, 3).map(write => write.path)).toEqual([
       '/outreach/approval/gate1', '/outreach/approval/gate2', '/outreach/batch/preflight',
     ]);
-    expect(writes[0].body).toMatchObject({ approver: 'Josh', venueIds: ['venue-a', 'venue-b'] });
+    expect(writes[0].body).toMatchObject({
+      approver: 'Josh', venueIds: ['venue-a', 'venue-replied', 'venue-b'], activeVenueIds: ['venue-a', 'venue-b'],
+      reapproveVenueIds: ['venue-a'], expectedRevision: 'rev-stored',
+    });
+    expect(writes[1].body.venueApprovalRevision).toBe('rev-run');
+    expect(writes[2].body.venueApprovalRevision).toBe('rev-run');
     expect(writes[1].body.draftFingerprints).toEqual(drafts.map(draft => ({
       venueId: draft.venueId, subject: draft.subject,
       fingerprint: createHash('sha256').update(`${draft.subject}\n\n${draft.body}`).digest('hex'),
