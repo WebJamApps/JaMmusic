@@ -685,11 +685,13 @@ describe('gigs.utils', () => {
       );
 
       const result = await utils.announceGig('token', 'gig-1', {
+        announcementId: 'announce-1',
         caption: 'Test caption',
         userTags: ['maria', 'venue'],
       });
       expect(result.ok).toBe(true);
       expect(result.instagram?.id).toBe('post-999');
+      expect(result.requestFailure).toBeUndefined();
     });
 
     it('returns failure response with error message when API responds with error status', async () => {
@@ -701,22 +703,65 @@ describe('gigs.utils', () => {
       );
 
       const result = await utils.announceGig('token', 'gig-1', {
+        announcementId: 'announce-1',
         caption: 'Test caption',
         userTags: ['bad@handle'],
       });
       expect(result.ok).toBe(false);
       expect(result.instagram?.error).toBe('userTags invalid');
+      expect(result.requestFailure).toBe('refused');
     });
 
     it('handles network throw gracefully', async () => {
       vi.spyOn(fetchUtils, 'customFetch').mockRejectedValueOnce(new Error('Connection dropped'));
 
       const result = await utils.announceGig('token', 'gig-1', {
+        announcementId: 'announce-1',
         caption: 'Test caption',
         userTags: [],
       });
       expect(result.ok).toBe(false);
       expect(result.message).toBe('Connection dropped');
+      expect(result.requestFailure).toBe('unconfirmed');
+    });
+
+    it('passes the Facebook Page result through when Instagram fails', async () => {
+      const facebook = { state: 'posted', id: 'fb-1' };
+      vi.spyOn(fetchUtils, 'customFetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ instagram: { ok: false, error: 'refused' }, facebook }), { status: 200 }),
+      );
+
+      const result = await utils.announceGig('token', 'gig-1', {
+        announcementId: 'announce-2', caption: 'Test caption', userTags: [],
+      });
+      expect(result.ok).toBe(false);
+      expect(result.facebook).toEqual(facebook);
+      expect(result.requestFailure).toBeUndefined();
+    });
+
+    it('treats an unreadable reply, such as a router error page, as a lost answer', async () => {
+      vi.spyOn(fetchUtils, 'customFetch').mockResolvedValueOnce(
+        new Response('<html>Application error</html>', { status: 503 }),
+      );
+
+      const result = await utils.announceGig('token', 'gig-1', {
+        announcementId: 'announce-3', caption: 'Test caption', userTags: [],
+      });
+      expect(result.requestFailure).toBe('unconfirmed');
+    });
+
+    it.each([
+      [400, 'refused'], [403, 'refused'], [500, 'unconfirmed'], [502, 'unconfirmed'], [503, 'unconfirmed'],
+    ])('reads a JSON %i answer as %s', async (status, requestFailure) => {
+      vi.spyOn(fetchUtils, 'customFetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: 'Application error' }), { status }),
+      );
+
+      const result = await utils.announceGig('token', 'gig-1', {
+        announcementId: 'announce-4', caption: 'Test caption', userTags: [],
+      });
+      expect(result.requestFailure).toBe(requestFailure);
+      expect(result.message).toBe('Application error');
     });
 
     it('sends collaborators and locationId when provided in payload', async () => {
@@ -728,6 +773,7 @@ describe('gigs.utils', () => {
       );
 
       const result = await utils.announceGig('token', 'gig-1', {
+        announcementId: 'announce-1',
         caption: 'Test caption',
         userTags: ['maria', 'venue'],
         collaborators: ['chemmariasherman'],
@@ -739,6 +785,7 @@ describe('gigs.utils', () => {
         expect.stringContaining('/gig/gig-1/announce'),
         expect.objectContaining({
           body: JSON.stringify({
+            announcementId: 'announce-1',
             caption: 'Test caption',
             userTags: ['maria', 'venue'],
             collaborators: ['chemmariasherman'],
