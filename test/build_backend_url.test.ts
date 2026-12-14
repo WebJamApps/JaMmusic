@@ -136,13 +136,20 @@ describe('BackendUrl contract and build-time assertions', () => {
     expect(transformed?.code).toBe('const g = "";');
   });
 
-  it('verifies production build dist assets contain 0 occurrences of localhost:7000', () => {
+  it('verifies production build dist assets contain 0 occurrences of localhost:7000 and keep Swagger UI isolated', () => {
     const distAssetsDir = path.resolve(process.cwd(), 'dist/assets');
     if (fs.existsSync(distAssetsDir)) {
       const jsFiles = fs.readdirSync(distAssetsDir).filter((f) => f.endsWith('.js'));
       for (const jsFile of jsFiles) {
         const content = fs.readFileSync(path.join(distAssetsDir, jsFile), 'utf-8');
         expect(content).not.toContain('localhost:7000');
+      }
+      const entryChunks = jsFiles.filter((f) => f.startsWith('index-'));
+      expect(entryChunks.length).toBeGreaterThan(0);
+      for (const entryChunk of entryChunks) {
+        const entryContent = fs.readFileSync(path.join(distAssetsDir, entryChunk), 'utf-8');
+        expect(entryContent).not.toContain('swagger-ui');
+        expect(entryContent).not.toContain('SwaggerUI');
       }
     }
   });

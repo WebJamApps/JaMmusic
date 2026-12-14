@@ -18,7 +18,7 @@ rules and do not reconstruct them from memory or from this file.
 
 The React + TypeScript + Vite front-end for Web Jam LLC (the band site,
 web-jam.com / webjamsalem). State via React **context providers**
-(`src/providers/`) and **Redux** (`src/redux/`). The built front-end is
+(`src/providers/`). The built front-end is
 **embedded into the backends at build time** (web-jam-back → webjamsalem,
 WebJamSocketCluster) and redeployed via a fan-out dispatch when `main` updates —
 JaMmusic itself does not deploy to Heroku directly.
@@ -70,7 +70,7 @@ Before changing anything under `src/containers/AdminTemplates/`, read `docs/rule
 ## Layout
 
 - App code in `src/`: `App/`, `components/`, `containers/`, `lib/`, `providers/`,
-  `redux/`, `styles/`, plus `Main.tsx` entry.
+  `styles/`, plus `Main.tsx` entry.
 - SCSS in `src/styles/` (stylelint-checked). Static assets in `public/`.
 - Config: `vite.config.ts`, `tsconfig.json` / `tsconfig.prod.json`,
   `eslint.config.mjs`, `playwright.config.ts`.
