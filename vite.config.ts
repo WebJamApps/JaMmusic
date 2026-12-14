@@ -229,7 +229,7 @@ export default defineConfig(async ({ mode, command }) => {
         provider: 'v8',
         reporter: ['text', 'html', 'lcov'],
         include: ['src/**/*.{ts,tsx}'],
-        exclude: ['src/Main.tsx', 'src/redux/store/index.ts'],
+        exclude: ['src/Main.tsx'],
         // CI gate: `npm test` (which runs vitest with --coverage) fails when
         // total coverage drops below these floors. Statements + lines held at
         // 90%; branches + functions floored at 80% (some MUI dialogs/providers
