@@ -81,13 +81,14 @@ test('admin edits one email preview, holds send until rebuilt, and sends with ve
         status = 404;
         body = { message: 'No stored approval' };
       } else {
-        body = { ok: true };
+        body = { revision: 'rev-run' };
       }
     } else if (path === '/outreach/approval/gate2') {
       body = { ok: true };
     } else if (path === '/outreach/preview') {
       const query = url.searchParams;
       expect(query.get('targetDates')).toBe('Mar 19-21');
+      expect(query.get('targetWeekend')).toBe('2027-03-19 to 2027-03-21');
       expect(query.get('bookingPeriod')).toBe('spring 2027');
       if (query.get('venueIds') === 'venue-a' && query.get('customIntro')) {
         body = [customDraft];
@@ -223,7 +224,7 @@ test('deferred preview update resolved after dialog close and reopen does not af
         status = 404;
         body = { message: 'No stored approval' };
       } else {
-        body = { ok: true };
+        body = { revision: 'rev-run' };
       }
     } else if (path === '/outreach/approval/gate2') {
       body = { ok: true };

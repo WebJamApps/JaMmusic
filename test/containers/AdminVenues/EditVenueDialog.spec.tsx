@@ -346,7 +346,6 @@ describe('EditVenueDialog', () => {
       change('edit-venue-phone', '540-555-1212');
       change('edit-venue-website', 'https://v.com');
       change('edit-venue-pay', '120');
-      change('edit-venue-lastverified', '2026-07-16');
       change('edit-venue-notes', 'great room');
     });
     await act(async () => { fireEvent.click(screen.getByTestId('edit-venue-personal-favorite')); });
@@ -354,7 +353,6 @@ describe('EditVenueDialog', () => {
     expect(adminVenuesUtils.updateVenue).toHaveBeenCalledWith('tk', 'v1', expect.objectContaining({
       city: 'Roanoke', usState: 'VA', venueType: 'Originals', contactName: 'Pat',
       email: 'pat@v.com', secondaryEmail: 'sec@v.com', phone: '540-555-1212', website: 'https://v.com', payAmount: 120, notes: 'great room',
-      lastVerified: '2026-07-16',
     }));
   });
 
@@ -454,6 +452,38 @@ describe('EditVenueDialog', () => {
       audienceAttention: expect.anything(),
     }));
     expect(onSaved).toHaveBeenCalled();
+  });
+
+  it('keeps existing Notes editable and never saves a verification date when editing', async () => {
+    // The backend can still return a stored date until its field is retired.
+    const storedVenue = { ...venue, notes: 'Venue details verified on 2026-07-20', lastVerified: '2026-07-20T00:00:00.000Z' };
+    await act(async () => { render(<EditVenueDialog open venue={storedVenue} token="tk" onClose={vi.fn()} onSaved={vi.fn()} />); });
+    expect(screen.queryByTestId('edit-venue-lastverified')).not.toBeInTheDocument();
+    expect(screen.getByTestId('edit-venue-notes')).toHaveValue('Venue details verified on 2026-07-20');
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('edit-venue-notes'), { target: { value: 'Venue details verified on 2026-07-20. Call first.' } });
+    });
+    await act(async () => { fireEvent.click(screen.getByTestId('edit-venue-save')); });
+    const payload = vi.mocked(adminVenuesUtils.updateVenue).mock.lastCall?.[2];
+    expect(payload?.notes).toBe('Venue details verified on 2026-07-20. Call first.');
+    expect(Object.keys(payload ?? {})).not.toContain('lastVerified');
+  });
+
+  it('saves Notes and no verification date when creating', async () => {
+    await act(async () => { render(<EditVenueDialog open venue={null} token="tk" onClose={vi.fn()} onSaved={vi.fn()} />); });
+    expect(screen.queryByTestId('edit-venue-lastverified')).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('edit-venue-name'), { target: { value: 'New Cafe' } });
+      fireEvent.change(screen.getByTestId('edit-venue-city'), { target: { value: 'Salem' } });
+      fireEvent.change(screen.getByTestId('edit-venue-address'), { target: { value: '100 Main St' } });
+      fireEvent.change(screen.getByTestId('edit-venue-state'), { target: { value: 'VA' } });
+      fireEvent.change(screen.getByTestId('edit-venue-zip'), { target: { value: '24153' } });
+      fireEvent.change(screen.getByTestId('edit-venue-notes'), { target: { value: 'Checked by phone' } });
+    });
+    await act(async () => { fireEvent.click(screen.getByTestId('edit-venue-save')); });
+    const payload = vi.mocked(adminVenuesUtils.createVenueWithOutcome).mock.lastCall?.[1];
+    expect(payload?.notes).toBe('Checked by phone');
+    expect(Object.keys(payload ?? {})).not.toContain('lastVerified');
   });
 
   it('validates that zip code is required when creating a venue', async () => {

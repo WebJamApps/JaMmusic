@@ -30,7 +30,6 @@ export interface Ivenue {
   notes?: string;
   templateOverride?: string;
   lastContacted?: string;
-  lastVerified?: string;
   lastGig?: { datetime?: string; city?: string; usState?: string; [key: string]: unknown } | null;
   nextGig?: { datetime?: string; city?: string; usState?: string; [key: string]: unknown } | null;
   locationFallback?: { city?: string; usState?: string } | null;
@@ -75,7 +74,6 @@ export interface IvenueUpdate {
   familyNearby?: boolean | null;
   status?: string;
   lastContacted?: string;
-  lastVerified?: string;
   gigInterval?: number;
   resumeBooking?: string | null;
 }
@@ -198,7 +196,6 @@ export const FIELD_HELP: Record<string, string> = {
   personalFavorite: 'Josh & Maria like going here as patrons (+2 points in Prospect sort). Breaks ties between venues that are otherwise matched.',
   familyNearby: 'Auto-derived from venue address: true (+3 points in Prospect sort) if within 20 miles of family anchor cities '
     + '(Salem, Roanoke, Martinsville, Lynchburg, Gastonia, Rock Hill, Harrisonburg). Exactly offsets the max 3-point distance penalty.',
-  lastVerified: 'The date this venue\'s details or contact info were last verified.',
   templateOverride: 'Force a specific template regardless of Type. Leave blank normally.',
   gigInterval: 'Minimum gap between gigs at this venue in months (default 0). '
     + 'Ensures outreach is paused if a gig is already scheduled too close to the target window.',

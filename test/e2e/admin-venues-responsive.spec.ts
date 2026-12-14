@@ -650,6 +650,77 @@ test.describe('Admin Venues page responsiveness and table scrollability', () => 
   );
 
   test(
+    'keeps Notes editable and Last pitched visible, and saves no verification date from either form',
+    async ({ page }) => {
+      let currentVenue: Record<string, unknown> = {
+        _id: 'v1',
+        name: 'Normal Active Venue',
+        city: 'Roanoke',
+        usState: 'VA',
+        zipCode: '24011',
+        venueType: 'Originals',
+        status: 'active',
+        outreachEligible: true,
+        email: 'jane@example.com',
+        notes: 'Venue details verified on 2026-07-20',
+        lastContacted: '2026-07-15T12:00:00.000Z',
+        // The backend can still return a stored date until its field is retired.
+        lastVerified: '2026-07-20T00:00:00.000Z',
+      };
+      const saved: Record<string, Record<string, unknown>> = {};
+
+      await page.route(/localhost:7000\/venue(\/|\?|$)/, async route => {
+        const method = route.request().method();
+        if (method === 'PATCH' || method === 'POST') {
+          const body = JSON.parse(route.request().postData() || '{}') as Record<string, unknown>;
+          saved[method] = body;
+          if (method === 'PATCH') currentVenue = { ...currentVenue, ...body };
+          await route.fulfill({
+            status: method === 'POST' ? 201 : 200,
+            contentType: 'application/json',
+            body: JSON.stringify(method === 'POST' ? { _id: 'v-new', ...body } : currentVenue),
+          });
+        } else {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([currentVenue]) });
+        }
+      });
+
+      await page.goto('/admin/venues', { waitUntil: 'domcontentloaded' });
+
+      await expect(page.locator('th:has-text("Last pitched")').first()).toBeVisible();
+      await expect(page.getByTestId('venue-lastcontacted-v1')).toContainText('2026');
+
+      // Edit form
+      await page.getByTestId('venue-edit-v1').click();
+      const notes = page.getByTestId('edit-venue-notes').locator('textarea').first();
+      await expect(notes).toHaveValue('Venue details verified on 2026-07-20');
+      await expect(page.getByLabel('Last Verified')).toHaveCount(0);
+      await notes.fill('Venue details verified on 2026-07-20. Call first.');
+      await page.getByTestId('edit-venue-save').click();
+      await expect.poll(() => saved.PATCH).toBeTruthy();
+      expect(saved.PATCH.notes).toBe('Venue details verified on 2026-07-20. Call first.');
+      expect(Object.keys(saved.PATCH)).not.toContain('lastVerified');
+      await expect(page.getByTestId('edit-venue-dialog-title')).toBeHidden();
+
+      // Create form
+      await page.getByTestId('admin-venues-add-button').click();
+      await expect(page.getByTestId('edit-venue-dialog-title')).toHaveText('Add Venue');
+      await expect(page.getByLabel('Last Verified')).toHaveCount(0);
+      await page.getByTestId('edit-venue-name').locator('input').fill('Playwright Notes Hall');
+      await page.getByTestId('edit-venue-address').locator('input').fill('100 Main St');
+      await page.getByTestId('edit-venue-city').locator('input').fill('Salem');
+      await page.getByTestId('edit-venue-state').click();
+      await page.getByRole('option', { name: 'Virginia (VA)', exact: true }).click();
+      await page.getByTestId('edit-venue-zip').locator('input').fill('24153');
+      await notes.fill('Checked by phone');
+      await page.getByTestId('edit-venue-save').click();
+      await expect.poll(() => saved.POST).toBeTruthy();
+      expect(saved.POST.notes).toBe('Checked by phone');
+      expect(Object.keys(saved.POST)).not.toContain('lastVerified');
+    },
+  );
+
+  test(
     'edits Facebook Page ID with Instagram location URL, clears value on save, and validates invalid URL',
     async ({ page }) => {
       let currentVenue = {

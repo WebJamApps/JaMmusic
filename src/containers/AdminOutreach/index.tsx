@@ -1,5 +1,5 @@
 import {
-  useCallback, useContext, useEffect, useState, useRef,
+  useCallback, useContext, useEffect, useMemo, useState, useRef,
 } from 'react';
 import {
   Box, Typography, TextField, Button, Checkbox, FormControlLabel,
@@ -26,7 +26,7 @@ import outreachUtils, {
   DEFAULT_RADIUS_MILES, MIN_RADIUS_MILES, MAX_RADIUS_MILES, formatLocalYmd,
   resolveInitialTargetWeekend, resolveOutreachWeekendRange, resolveReportWeekendRange,
   getReplyTargetWeekendKey, isWeekendActive, describeWeekendGig, mergeWeekendGigs,
-  resolveGigDateYmd,
+  resolveGigDateYmd, resolveCalendarDates, venueApprovalRequest, weekendRangeText, OutreachConflictError, NotDispatchedError,
 } from './outreach.utils';
 import { OutreachDialog } from './OutreachDialog';
 
@@ -170,6 +170,7 @@ export function AdminOutreach() {
   const reviewVersion = useRef(0);
   const sendInFlight = useRef(false);
   const [existingGigs, setExistingGigs] = useState<IcalendarGig[]>([]);
+  const calendarDates = useMemo(() => resolveCalendarDates(existingGigs, venuesMap), [existingGigs, venuesMap]);
   // False until the calendar has loaded once; an empty list before then means unknown.
   const [calendarLoaded, setCalendarLoaded] = useState(false);
   // True when the last lookup filtered and selected venues without the calendar.
@@ -466,7 +467,7 @@ export function AdminOutreach() {
       const loaded = calendarLoaded ? existingGigs : await loadGigs();
       const calendar = loaded ?? [];
       // The backend needs dates with years; the display text stays for the emails.
-      const weekendRange = `${structuredDate} to ${weekendEndDate(structuredDate)}`;
+      const weekendRange = weekendRangeText({ start: structuredDate, end: weekendEndDate(structuredDate) });
       const data = resolvedNear
         ? await outreachUtils.getCandidates(auth.token, weekendRange, resolvedNear.radius)
         : await outreachUtils.getCandidates(auth.token, weekendRange);
@@ -507,17 +508,74 @@ export function AdminOutreach() {
     return next;
   });
 
-  const approveAndPreview = async (batch: IbatchPayload, version: number) => {
+  // An approval was refused before anything was sent, so the venues or the stored approval may
+  // have changed. Read both again and ask for approval of the venues that can still be pitched.
+  const reviewAgain = async (reason: string, batch: IbatchPayload) => {
+    const version = ++reviewVersion.current;
+    // Nothing can be confirmed until both reads succeed and leave a venue to pitch.
+    setNeedsVenueConfirmation(false);
+    setPreviews([]);
+    setPreviewLoading(true);
+    setPreviewError(reason);
+    try {
+      const [lookup, approval] = await Promise.all([
+        outreachUtils.getCandidates(auth.token, weekendRangeText(batch.targetWeekend)),
+        outreachUtils.getVenueApproval(auth.token, batch.batchId),
+      ]);
+      if (reviewVersion.current !== version) return;
+      const current = new Map(lookup.candidates.map(c => [c._id, c]));
+      const stillEligible = (venues: Icandidate[]) => venues.flatMap(v => current.get(v._id) ?? []);
+      const venueIds = batch.venueIds.filter(id => current.has(id));
+      setCandidates(stillEligible);
+      setReviewVenues(stillEligible);
+      setSelected(new Set(venueIds));
+      setReviewBatch({
+        ...batch, venueIds, venueApprovalRevision: undefined,
+        venueCustomizations: batch.venueCustomizations?.filter(custom => current.has(custom.venueId)),
+      });
+      setStoredApproval(approval);
+      if (venueIds.length === 0) {
+        setPreviewError(`${reason} None of the selected venues can be pitched now. Close this review and find eligible venues again.`);
+        return;
+      }
+      setNeedsVenueConfirmation(true);
+      setSendAttempted(false);
+    } catch (e) {
+      if (reviewVersion.current === version) {
+        setPreviewError(`${reason} The venue list could not be refreshed: ${(e as Error).message}. `
+          + 'Close this review and find eligible venues again.');
+      }
+    } finally {
+      if (reviewVersion.current === version) setPreviewLoading(false);
+    }
+  };
+
+  const approveAndPreview = async (
+    batch: IbatchPayload, venues: Icandidate[], stored: IvenueApproval | null, version: number,
+  ) => {
     setPreviewLoading(true);
     setPreviewError('');
     try {
-      await outreachUtils.approveVenues(auth.token, batch);
+      const request = venueApprovalRequest(venues, stored);
+      const venueApprovalRevision = await outreachUtils.approveVenues(auth.token, batch, request);
       if (reviewVersion.current !== version) return;
+      setReviewBatch({ ...batch, venueApprovalRevision });
       setNeedsVenueConfirmation(false);
-      const data = await outreachUtils.getPreview(auth.token, batch.venueIds, batch.targetDates, batch.bookingPeriod);
-      if (reviewVersion.current === version) setPreviews(data);
+      // Emails edited before a repeated review keep their edits, so they are rebuilt with them.
+      const [drafts, ...edits] = await Promise.all([
+        outreachUtils.getPreview(auth.token, batch),
+        ...(batch.venueCustomizations ?? []).map(({ venueId, ...custom }) => (
+          outreachUtils.getPreview(auth.token, { ...batch, venueIds: [venueId] }, custom)
+        )),
+      ]);
+      if (reviewVersion.current !== version) return;
+      const edited = new Map(edits.flat().map(preview => [preview.venueId, preview]));
+      setPreviews(drafts.map(preview => edited.get(preview.venueId) ?? preview));
     } catch (e) {
-      if (reviewVersion.current === version) setPreviewError((e as Error).message || 'Could not approve venues and load previews');
+      if (reviewVersion.current !== version) return;
+      const message = (e as Error).message || 'Could not approve venues and load previews';
+      if (e instanceof OutreachConflictError) await reviewAgain(message, batch);
+      else setPreviewError(message);
     } finally {
       if (reviewVersion.current === version) setPreviewLoading(false);
     }
@@ -531,9 +589,10 @@ export function AdminOutreach() {
       venueIds: [...selected], targetDates: targetDates.trim(), bookingPeriod: bookingPeriod.trim() || undefined,
       targetWeekend: { start: structuredDate, end }, batchId: `${structuredDate}-to-${end}`,
     };
+    const venues = candidates.filter(c => selected.has(c._id));
     const version = ++reviewVersion.current;
     setReviewBatch(batch);
-    setReviewVenues(candidates.filter(c => selected.has(c._id)));
+    setReviewVenues(venues);
     setStoredApproval(null);
     setNeedsVenueConfirmation(false);
     setSendAttempted(false);
@@ -552,7 +611,7 @@ export function AdminOutreach() {
         setNeedsVenueConfirmation(true);
         setPreviewLoading(false);
       } else {
-        await approveAndPreview(batch, version);
+        await approveAndPreview(batch, venues, null, version);
       }
     } catch (e) {
       if (reviewVersion.current === version) {
@@ -567,9 +626,7 @@ export function AdminOutreach() {
     const version = reviewVersion.current;
     const data = await outreachUtils.getPreview(
       auth.token,
-      [venueId],
-      reviewBatch.targetDates,
-      reviewBatch.bookingPeriod,
+      { ...reviewBatch, venueIds: [venueId] },
       { customIntro, customBody },
     );
     if (reviewVersion.current !== version) return;
@@ -586,11 +643,11 @@ export function AdminOutreach() {
     setSendAttempted(true);
     setSending(true);
     setError('');
+    const batchToSend: IbatchPayload = {
+      ...reviewBatch,
+      venueCustomizations: (customizations && customizations.length > 0) ? customizations : undefined,
+    };
     try {
-      const batchToSend: IbatchPayload = {
-        ...reviewBatch,
-        venueCustomizations: (customizations && customizations.length > 0) ? customizations : undefined,
-      };
       const res = await dispatchApprovedBatch(auth.token, batchToSend, previews, setResult);
       setResult(res);
       setDispatchComplete(true);
@@ -600,7 +657,8 @@ export function AdminOutreach() {
     } catch (e) {
       const message = (e as Error).message || 'Batch send failed';
       setError(message);
-      setPreviewError(message);
+      if (e instanceof NotDispatchedError) await reviewAgain(message, batchToSend);
+      else setPreviewError(message);
     } finally {
       sendInFlight.current = false;
       setSending(false);
@@ -655,17 +713,17 @@ export function AdminOutreach() {
   const isOutreachRecordVisible = (record: IpendingReply) =>
     showBookedAndPast || isWeekendActive(
       resolveOutreachWeekendRange(record),
-      existingGigs,
+      calendarDates,
       bookedOutreachRecords,
-      { today: todayYmd, venuesMap },
+      { today: todayYmd },
     );
 
   const isReportVisible = (report: IreportSummary) =>
     showBookedAndPast || isWeekendActive(
       resolveReportWeekendRange(report),
-      existingGigs,
+      calendarDates,
       bookedOutreachRecords,
-      { today: todayYmd, venuesMap },
+      { today: todayYmd },
     );
 
   const visibleAwaitingReplyCampaigns = awaitingReplyCampaigns.filter((r) => isOutreachRecordVisible(r));
@@ -1911,7 +1969,9 @@ export function AdminOutreach() {
             _id: id, name: venuesMap[id]?.name || candidates.find(c => c._id === id)?.name || id,
           })) || []}
           needsVenueConfirmation={needsVenueConfirmation}
-          onApproveVenues={() => { if (reviewBatch) void approveAndPreview(reviewBatch, reviewVersion.current); }}
+          onApproveVenues={() => {
+            if (reviewBatch) void approveAndPreview(reviewBatch, reviewVenues, storedApproval, reviewVersion.current);
+          }}
           sendAttempted={sendAttempted}
           progress={result}
           previews={previews}
