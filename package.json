@@ -1,6 +1,6 @@
 {
   "name": "jammusic",
-  "version": "2.40.0",
+  "version": "2.41.0",
   "description": "joshandmariamusic.com",
   "main": "dist/index.html",
   "repository": {
@@ -29,8 +29,10 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:debug": "playwright test --debug",
     "test:e2e:stack": "node scripts/e2e-stack.mjs",
-    "test:e2e:install": "playwright install chromium",
+    "test:e2e:install": "playwright install chromium firefox webkit",
     "typecheck": "tsc --noEmit",
     "test:stylelint": "stylelint \"src/styles/**/*.scss\"",
     "lint:fix": "eslint . --fix",
@@ -92,6 +94,7 @@
     "vm-browserify": "^1.1.2"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.0",
     "@testing-library/jest-dom": "^7.0.1",
