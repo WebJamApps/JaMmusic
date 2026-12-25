@@ -76,6 +76,7 @@ typings/
 yarn.lock
 
 # Playwright
+/.e2e-dist
 /test/test-results
 /test/test-results-stack
 /playwright-report

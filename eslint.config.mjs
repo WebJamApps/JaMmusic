@@ -53,6 +53,7 @@ export default [
     ignores: [
       'node_modules/**',
       'dist/**',
+      '.e2e-dist/**',
       'coverage/**',
       'server.js',
       'vite.config.ts',
