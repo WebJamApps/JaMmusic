@@ -10,6 +10,7 @@ export async function fixture(page: Page, lookup: {
   gigs?: Record<string, unknown>[];
 } = {}) {
   const appOrigin = new URL(process.env.BASE_URL || 'http://localhost:7878').origin;
+  const allowedAppOrigins = new Set([appOrigin, 'http://localhost:7878', 'http://localhost:7879']);
   const reads: { url: URL; authorization?: string }[] = [];
   const googleRequests: string[] = [];
   const venueWrites: Record<string, unknown>[] = [];
@@ -74,7 +75,7 @@ export async function fixture(page: Page, lookup: {
         }
       }
       await route.fulfill({ status, json: body, headers: { 'access-control-allow-origin': '*' } });
-    } else if (url.origin !== appOrigin) {
+    } else if (!allowedAppOrigins.has(url.origin)) {
       await route.abort();
     } else await route.continue();
   });
