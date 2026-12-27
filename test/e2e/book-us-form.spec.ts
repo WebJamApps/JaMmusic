@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { installMockBackend } from './browser/fixtures';
 
 interface IinquiryPayload {
   firstname?: string;
@@ -23,15 +24,41 @@ test.describe('Book Us booking fields & Google address suggestions', () => {
 
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1200, height: 800 });
-    // Prevent socketcluster hangs and websocket errors
-    await page.routeWebSocket(/.*/, (ws) => ws.close());
+    await installMockBackend(page);
+  });
+
+  async function fillBookingWithoutAddress(page: Page) {
+    await page.locator('#firstname').fill('Josh');
+    await page.locator('#lastname').fill('Sherman');
+    await page.locator('#emailaddress').fill('josh@example.com');
+    await page.locator('#phonenumber').fill('540-555-1234');
+    await page.locator('#state').selectOption('Virginia');
+    await page.locator('#zipcode').fill('24153');
+    await page.locator('#eventDate').fill(futureEventDate);
+    await page.locator('#eventType').selectOption('brewery-winery');
+    await page.getByPlaceholder('* Comments').fill('Booking inquiry for brewery acoustic session.');
+  }
+
+  test('disables Send for malformed email until the address is corrected', async ({ page }) => {
+    await page.goto('/music/bookus', { waitUntil: 'domcontentloaded' });
+    await fillBookingWithoutAddress(page);
+    await page.locator('#venueAddress').fill('100 Main St, Salem, VA 24153');
+    const sendButton = page.locator('#sendEmailButton');
+    const email = page.locator('#emailaddress');
+    await expect(sendButton).toBeEnabled();
+    await email.fill('a@b c.com');
+    await expect(sendButton).toBeDisabled();
+    await email.fill('a.b@localhost');
+    await expect(sendButton).toBeDisabled();
+    await email.fill('a.b@c.com');
+    await expect(sendButton).toBeEnabled();
   });
 
   test('fills booking fields with Google script stubbed and asserts payload carries venuePlaceId', async ({ page }) => {
     let capturedPayload: IinquiryPayload | null = null;
 
     // Stub Google Maps Places script before page load
-    await page.route(/.*maps\.googleapis\.com.*/, async (route) => {
+    await page.route(/maps\.googleapis\.com/, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/javascript',
@@ -168,7 +195,7 @@ test.describe('Book Us booking fields & Google address suggestions', () => {
     let capturedPayload: IinquiryPayload | null = null;
 
     // Abort Google Maps script to trigger fallback
-    await page.route(/.*maps\.googleapis\.com.*/, async (route) => {
+    await page.route(/maps\.googleapis\.com/, async (route) => {
       await route.abort();
     });
 
@@ -199,21 +226,10 @@ test.describe('Book Us booking fields & Google address suggestions', () => {
       page.getByText("Address suggestions are unavailable. Type the venue's full street address."),
     ).toBeVisible();
 
-    // Fill valid form fields
-    await page.locator('#firstname').fill('Josh');
-    await page.locator('#lastname').fill('Sherman');
-    await page.locator('#emailaddress').fill('josh@example.com');
-    await page.locator('#phonenumber').fill('540-555-1234');
-    await page.locator('#state').selectOption('Virginia');
-    await page.locator('#zipcode').fill('24153');
-
-    // Fill booking fields
-    await page.locator('#eventDate').fill(futureEventDate);
-    await page.locator('#eventType').selectOption('brewery-winery');
+    await fillBookingWithoutAddress(page);
 
     // Send button remains disabled until address is typed
     const sendButton = page.locator('#sendEmailButton');
-    await page.getByPlaceholder('* Comments').fill('Booking inquiry for brewery acoustic session.');
     await expect(sendButton).toBeDisabled();
 
     // Type the venue address

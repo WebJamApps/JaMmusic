@@ -61,6 +61,33 @@ describe('caption-generator', () => {
       expect(info.venueWebsite).toBe('https://brewery.example.com');
     });
 
+    it('keeps the closing tag aligned when lowercasing would expand a Unicode character', () => {
+      const gig: Igig = { venue: '<a href="https://tr">İzmir</A>', tickets: '', datetime: null };
+      expect(extractVenueInfo(gig)).toEqual({ venueName: 'İzmir', venueWebsite: 'https://tr' });
+    });
+
+    it('allows angle brackets inside quoted attributes before href', () => {
+      const gig: Igig = { venue: '<a title="a<b and c>d" href="https://example.com">Venue</a>',
+        tickets: '', datetime: null };
+      expect(extractVenueInfo(gig)).toEqual({ venueName: 'Venue', venueWebsite: 'https://example.com' });
+    });
+
+    it('resumes at a new tag when the previous opening tag is incomplete', () => {
+      const gig: Igig = { venue: '<a class="old" <a href="https://new">New</a>', tickets: '', datetime: null };
+      expect(extractVenueInfo(gig)).toEqual({ venueName: 'New', venueWebsite: 'https://new' });
+    });
+
+    it('ignores a link inside an unterminated attribute', () => {
+      const gig: Igig = { venue: `<a title="unfinished <a href='https://fake'>Fake</a>`, tickets: '', datetime: null };
+      expect(extractVenueInfo(gig).venueWebsite).toBe('');
+    });
+
+    it('extracts nested anchor content and ignores an earlier incomplete anchor', () => {
+      const gig: Igig = { venue: '<a href="https://old">old\n<a class="venue" href="https://new"><b>New</b></a>',
+        tickets: '', datetime: null };
+      expect(extractVenueInfo(gig)).toEqual({ venueName: 'New', venueWebsite: 'https://new' });
+    });
+
     it('strips plain HTML formatting tags from venue text without href', () => {
       const gig: Igig = {
         venue: '<p><strong>The Downtown Lounge</strong></p>',

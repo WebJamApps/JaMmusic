@@ -154,8 +154,8 @@ export function validateInstagramUsername(username?: string): boolean {
 export const FACEBOOK_PAGE_ID_ERROR =
   'Facebook Page ID must be 1 to 20 digits or an Instagram location URL (instagram.com/explore/locations/<id>)';
 
-const IG_LOCATION_URL_REGEX =
-  /^(?:https?:\/\/)?(?:www\.)?instagram\.com\/explore\/locations\/(\d{1,20})(?:\/[^/?#]*\/?|\/)?(?:\?[^\s#]*)?(?:#[^\s]*)?$/i;
+const IG_LOCATION_PREFIX = /^(?:https?:\/\/)?(?:www\.)?instagram\.com\/explore\/locations\/(\d{1,20})([\s\S]*)$/i;
+const IG_LOCATION_SUFFIX = /^(?:\/[^/?#]*\/?|\/)?(?:\?[^\s#]*)?(?:#[^\s]*)?$/;
 
 export function normalizeFacebookPageId(
   facebookPageId?: string,
@@ -167,8 +167,8 @@ export function normalizeFacebookPageId(
   if (/^\d{1,20}$/.test(trimmed)) {
     return { valid: true, facebookPageId: trimmed };
   }
-  const match = IG_LOCATION_URL_REGEX.exec(trimmed);
-  if (match) {
+  const match = IG_LOCATION_PREFIX.exec(trimmed);
+  if (match && IG_LOCATION_SUFFIX.test(match[2])) {
     return { valid: true, facebookPageId: match[1] };
   }
   return {
@@ -458,7 +458,7 @@ export function joinStatusSentences(parts: Array<string | undefined | null>): st
   const nonEmpty = parts.map((p) => (p || '').trim()).filter(Boolean);
   if (nonEmpty.length === 0) return '';
   return nonEmpty
-    .map((part, idx) => (idx < nonEmpty.length - 1 ? part.replace(/\.+$/, '') : part))
+    .map((part, idx) => (idx < nonEmpty.length - 1 ? part.replace(/\.+/g, (dots, offset) => offset + dots.length === part.length ? '' : dots) : part))
     .join('. ');
 }
 

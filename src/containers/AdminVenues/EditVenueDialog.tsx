@@ -156,15 +156,19 @@ export function EditVenueDialog({
     }
     const currentCountry = form.country || 'US';
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const isValidEmail = (email: string) => {
+      const parts = email.split('@');
+      return parts.length === 2 && parts.every((part) => part.length > 0 && !/\s/.test(part))
+        && parts[1].slice(1, -1).includes('.');
+    };
     const primaryEmail = form.email ? form.email.trim() : '';
     const secondaryEmail = form.secondaryEmail ? form.secondaryEmail.trim() : '';
 
-    if (primaryEmail && !emailRegex.test(primaryEmail)) {
+    if (primaryEmail && !isValidEmail(primaryEmail)) {
       setError('Primary Email is invalid');
       return;
     }
-    if (secondaryEmail && !emailRegex.test(secondaryEmail)) {
+    if (secondaryEmail && !isValidEmail(secondaryEmail)) {
       setError('Secondary Email is invalid');
       return;
     }

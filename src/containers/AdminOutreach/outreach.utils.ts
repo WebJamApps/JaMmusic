@@ -257,7 +257,7 @@ export function parseWeekendRange(
   }
 
   const crossMonth = trimmed.match(
-    /\b([A-Za-z]+)\s+(\d{1,2})\s*(?:to|[-–])\s*([A-Za-z]+)\s+(\d{1,2})(?:,?\s*(\d{4}))?\b/i,
+    /\b([A-Z]+)\s+(\d{1,2})\s*(?:to|[-–])\s*([A-Z]+)\s+(\d{1,2})(?:,?\s*(\d{4}))?\b/i,
   );
   if (crossMonth) {
     const explicitYear = crossMonth[5] ? parseInt(crossMonth[5], 10) : null;
@@ -278,7 +278,7 @@ export function parseWeekendRange(
     return range;
   }
 
-  const sameMonth = trimmed.match(/\b([A-Za-z]+)\s+(\d{1,2})\s*[-–]\s*(\d{1,2})(?:,?\s*(\d{4}))?\b/i);
+  const sameMonth = trimmed.match(/\b([A-Z]+)\s+(\d{1,2})\s*[-–]\s*(\d{1,2})(?:,?\s*(\d{4}))?\b/i);
   if (sameMonth) {
     const explicitYear = sameMonth[4] ? parseInt(sameMonth[4], 10) : null;
     const startDay = parseInt(sameMonth[2], 10);
