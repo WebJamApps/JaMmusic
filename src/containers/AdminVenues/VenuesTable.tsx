@@ -83,7 +83,6 @@ const COLUMNS: { key: string; label: string; help?: string }[] = [
   { key: 'prospect', label: 'Score', help: 'prospect' },
 ];
 
-const yn = (v: boolean | undefined) => (v ? 'yes' : 'no');
 const dash = (v: string | number | undefined) => (v === undefined || v === '' ? '—' : String(v));
 
 // Format ISO string date to YYYY-MM-DD

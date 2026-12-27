@@ -106,7 +106,7 @@ export function Diagrams({ token, loadMermaid = defaultLoadMermaid }: DiagramsPr
         setDbError(null);
         const mermaid = await loadMermaid(mode);
         if (!isMounted) return;
-        const renderId = `db-diagram-${Math.random().toString(36).slice(2, 9)}`;
+        const renderId = `db-diagram-${crypto.randomUUID()}`;
         const { svg } = await mermaid.render(renderId, dbText);
         if (!isMounted) return;
         setDbSvg(svg);
@@ -137,7 +137,7 @@ export function Diagrams({ token, loadMermaid = defaultLoadMermaid }: DiagramsPr
         setSystemError(null);
         const mermaid = await loadMermaid(mode);
         if (!isMounted) return;
-        const renderId = `system-map-${Math.random().toString(36).slice(2, 9)}`;
+        const renderId = `system-map-${crypto.randomUUID()}`;
         const { svg } = await mermaid.render(renderId, systemText);
         if (!isMounted) return;
         setSystemSvg(svg);

@@ -38,6 +38,6 @@ describe('Intro', () => {
 
     rerender(<BrowserRouter><ClickToListen {...base} appName="joshandmariamusic.com" /></BrowserRouter>);
     fireEvent.click(screen.getByRole('button', { name: /Phil the Tip Jar/i }));
-    expect(window.open).toHaveBeenCalledWith('https://web-jam.com/music/tipjar');
+    expect(window.open).toHaveBeenCalledWith('https://web-jam.com/music/tipjar', '_blank', 'noopener');
   });
 });

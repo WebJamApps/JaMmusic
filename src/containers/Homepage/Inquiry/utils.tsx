@@ -70,7 +70,7 @@ async function createEmailApi(
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
     setHasSubmitted(true);
   } catch (e) {
-    console.log((e as Error).message);
+    console.error((e as Error).message);
     setSubmitError(true);
   }
 }

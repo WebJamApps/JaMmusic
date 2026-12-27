@@ -1,4 +1,4 @@
-import type { Mock, MockInstance, vi } from 'vitest';
+import type { MockInstance, vi } from 'vitest';
 
 declare global {
   // Compat shim: existing tests reference `jest.fn()`, `jest.spyOn()`, `jest.Mock`, etc.

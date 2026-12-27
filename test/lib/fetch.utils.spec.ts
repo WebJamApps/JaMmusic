@@ -66,7 +66,7 @@ describe('fetch.utils', () => {
     });
 
     it('handles localStorage errors gracefully without throwing', () => {
-      const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const originalSetItem = window.localStorage.setItem;
       window.localStorage.setItem = vi.fn(() => {
         throw new Error('quota exceeded');

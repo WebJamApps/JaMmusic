@@ -415,7 +415,7 @@ export function AnnounceGigDialog({
     try {
       await navigator.clipboard.writeText(plainText);
       setCopyMessage('Caption copied to clipboard!');
-    } catch (_e) {
+    } catch {
       setCopyMessage('Failed to copy caption');
     }
   };

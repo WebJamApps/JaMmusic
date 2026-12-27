@@ -4,7 +4,7 @@ export const handle401 = (redirect = true): void => {
   try {
     localStorage.setItem('auth', JSON.stringify(defaultAuth));
   } catch (err) {
-    console.log((err as Error).message);
+    console.error((err as Error).message);
   }
   if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
     window.dispatchEvent(new CustomEvent('auth:logout'));

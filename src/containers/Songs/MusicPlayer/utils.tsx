@@ -159,7 +159,7 @@ const handlePlayerError = (err: any) => {
   console.log(err); return err;
 };
 
-const handlePlayerReady = () => { console.log('Player is ready'); };
+const handlePlayerReady = () => {};
 
 export default {
   makeSingleSong,
