@@ -14,7 +14,7 @@ function getUserRoles(): string[] {
   let userRoles: string[] = [];
   try {
     userRoles = JSON.parse(process.env.userRoles || '').roles;
-  } catch (e) { userRoles = []; }
+  } catch { userRoles = []; }
   return userRoles;
 }
 

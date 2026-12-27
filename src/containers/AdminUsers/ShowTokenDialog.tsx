@@ -10,7 +10,9 @@ interface IshowTokenDialogProps {
 
 export function ShowTokenDialog({ open, token, onClose }: IshowTokenDialogProps) {
   const copyToClipboard = async () => {
-    try { await navigator.clipboard.writeText(token); } catch (_e) { /* ignore */ }
+    try { await navigator.clipboard.writeText(token); } catch {
+      // Clipboard access can be unavailable; leave the token visible for manual copying.
+    }
   };
 
   return (

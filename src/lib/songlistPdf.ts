@@ -166,14 +166,14 @@ export function generateSonglistPdf(songs: Isong[]): Uint8Array {
     let pageDict = '<< /Type /Page /Parent 3 0 R /MediaBox [0 0 612 792] '
       + `/Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> /ProcSet [/PDF /Text] >> /Contents ${contentId} 0 R`;
     if (annotIds.length > 0) {
-      pageDict += ` /Annots [${annotIds.map((id) => `${id} 0 R`).join(' ')}]`;
+      pageDict += ' /Annots [' + annotIds.map((id) => `${id} 0 R`).join(' ') + ']';
     }
     pageDict += ' >>';
     const pId = addObject(pageDict);
     pageObjIds.push(pId);
   }
 
-  objects[2] = `<< /Type /Pages /Kids [${pageObjIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageObjIds.length} >>`;
+  objects[2] = '<< /Type /Pages /Kids [' + pageObjIds.map((id) => `${id} 0 R`).join(' ') + `] /Count ${pageObjIds.length} >>`;
 
   let pdf = '%PDF-1.4\n%\u{00E2}\u{00E3}\u{00CF}\u{00D3}\n';
   const offsets: number[] = [];

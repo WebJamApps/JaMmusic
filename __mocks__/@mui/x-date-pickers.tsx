@@ -6,6 +6,7 @@ export function DateTimePicker(props:any) {
 }
 
 export function DatePicker(props:any) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Omit MUI-only props from the DOM.
   const { children, slotProps, dateAdapter, onChange, label, ...rest } = props;
   return (
     <input

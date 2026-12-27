@@ -89,7 +89,7 @@ describe('Gigs', () => {
 
     process.env.APP_NAME = 'joshandmariamusic.com';
     fireEvent.click(bookUsButton);
-    expect(window.open).toHaveBeenCalledWith('https://web-jam.com/music/bookus');
+    expect(window.open).toHaveBeenCalledWith('https://web-jam.com/music/bookus', '_blank', 'noopener');
   });
   it('renders error message when gigsInOrder is null', () => {
     const props = {

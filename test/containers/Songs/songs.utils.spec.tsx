@@ -57,7 +57,6 @@ describe('songs utils', () => {
     const auth = {
       isAuthenticated: true, user: { userType: 'admin', email: 'test@example.com' }, error: '', token: 'mock-token',
     };
-    const err = new Error('error');
     await utils.createSong(getSongs, setShowDialog, song, setSong, auth);
     expect(commonUtils.notify).toHaveBeenCalled();
   });

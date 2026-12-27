@@ -302,7 +302,7 @@ export const GigsDiv = (props: IgigsDivProps) => {
     }
   }, [showDialog, editGig?._id]);
   const handleClick = () => {
-    if (process.env.APP_NAME === 'joshandmariamusic.com') window.open('https://web-jam.com/music/bookus');
+    if (process.env.APP_NAME === 'joshandmariamusic.com') window.open('https://web-jam.com/music/bookus', '_blank', 'noopener');
     else navigate('/music/bookus');
   };
   return (

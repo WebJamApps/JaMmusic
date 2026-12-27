@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions,
   TextField, Button, Box, Typography, IconButton, Autocomplete,
-  Tabs, Tab, Alert, Card, CardContent, Divider, Chip,
+  Tabs, Tab, Alert, Card, Divider, Chip,
 } from '@mui/material';
 import {
   Close as CloseIcon,
@@ -340,7 +340,7 @@ export function SetlistBuilderDialog(props: ISetlistBuilderDialogProps): React.J
                   id="catalog-song-autocomplete"
                   data-testid="catalog-song-autocomplete"
                   options={songCatalog}
-                  getOptionLabel={(option) => `${option.title}${option.artist ? ` - ${option.artist}` : ''}`}
+                  getOptionLabel={(option) => option.artist ? `${option.title} - ${option.artist}` : option.title}
                   value={selectedCatalogSong}
                   onChange={(_, value) => setSelectedCatalogSong(value)}
                   sx={{ flex: '1 1 300px' }}

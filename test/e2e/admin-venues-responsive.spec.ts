@@ -2,19 +2,6 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Admin Venues page responsiveness and table scrollability', () => {
   test.beforeEach(async ({ context, page }) => {
-    page.on('request', request => {
-      console.log('>> REQUEST:', request.method(), request.url());
-    });
-    page.on('response', response => {
-      console.log('<< RESPONSE:', response.status(), response.url());
-    });
-    page.on('console', msg => {
-      console.log('BROWSER CONSOLE:', msg.text());
-    });
-    page.on('pageerror', err => {
-      console.log('BROWSER PAGE ERROR:', err.message, err.stack);
-    });
-
     // Seed localStorage to simulate a logged-in Developer/Admin user
     await context.addInitScript(() => {
       try {

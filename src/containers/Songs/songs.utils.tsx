@@ -91,8 +91,7 @@ const deleteSong = async (
 };
 
 const checkDisabled = (song: Isong) => {
-  if (song.title && song.artist && song.category) return false;
-  return true;
+  return !(song.title && song.artist && song.category);
 };
 
 function handleInputChange(

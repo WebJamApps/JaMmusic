@@ -40,12 +40,13 @@ const a11yRules = Object.fromEntries(
     .map((name) => [name, 'error']),
 );
 
-// Take the SonarJS recommended ruleset but downgrade every rule to 'warn'
-// (preserving any per-rule options) so it surfaces issues without failing CI.
+// Downgrade enabled recommended rules to warnings, retaining disabled rules and options.
 const sonarjsWarn = Object.fromEntries(
-  Object.entries(sonarjs.configs.recommended.rules).map(([name, val]) => [
-    name, Array.isArray(val) ? ['warn', ...val.slice(1)] : 'warn',
-  ]),
+  Object.entries(sonarjs.configs.recommended.rules).map(([name, val]) => {
+    const severity = Array.isArray(val) ? val[0] : val;
+    if (severity === 'off' || severity === 0) return [name, val];
+    return [name, Array.isArray(val) ? ['warn', ...val.slice(1)] : 'warn'];
+  }),
 );
 
 export default [
@@ -229,6 +230,7 @@ export default [
       '@typescript-eslint/no-unused-vars': 'off',
       'no-unassigned-vars': 'off',
       'sonarjs/no-skipped-tests': 'off',
+      'sonarjs/no-clear-text-protocols': 'off',
       'promise/param-names': 'off',
       'promise/always-return': 'off',
       'unicorn/no-global-object-property-assignment': 'off',

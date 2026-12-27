@@ -25,7 +25,7 @@ export const handleValueChange = (
     return value;
   } catch (err) {
     const eMessage = (err as Error).message;
-    console.log(eMessage); return eMessage;
+    console.error(eMessage); return eMessage;
   }
 };
 
@@ -43,7 +43,7 @@ export const handleNameChange = (
       return name;
     } catch (err) {
       const eMessage = (err as Error).message;
-      console.log(eMessage); return eMessage;
+      console.error(eMessage); return eMessage;
     }
   }
   return '';

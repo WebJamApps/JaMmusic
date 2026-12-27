@@ -52,8 +52,7 @@ interface IpageHostProps {
 }
 export function AppTemplate(props: IpageHostProps) {
   const {
-    // userCount, heartBeat, //TODO put heartBeat back to indicate connection to sockercluster
-    children, // TODO put indicator of how many users are currently viewing our website
+    children,
   } = props;
   const [menuOpen, setMenuOpen] = useState(false);
   const handleClose = makeHandleClose(setMenuOpen);

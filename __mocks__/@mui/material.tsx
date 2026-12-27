@@ -164,6 +164,7 @@ export function Grid(props:any) {
 }
 
 export function Typography(props:any) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Omit MUI-only props from the DOM.
   const { children, gutterBottom, ...rest } = props;
   return <div {...rest}>{children}</div>;
 }
@@ -199,6 +200,7 @@ export function TableCell(props:any) {
 }
 
 export function TableSortLabel(props:any) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Omit MUI-only props from the DOM.
   const { children, active, direction, ...rest } = props;
   return <span role="button" {...rest}>{children}</span>;
 }
@@ -238,6 +240,7 @@ export function Tabs(props:any) {
 }
 
 export function Tab(props:any) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Omit MUI-only props from the DOM.
   const { label, active, ...rest } = props;
   return <button type="button" {...rest}>{label}</button>;
 }
@@ -263,11 +266,13 @@ export function useMediaQuery() {
 }
 
 export function Accordion(props: any) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Omit MUI-only props from the DOM.
   const { children, expanded, onChange, ...rest } = props;
   return <div data-expanded={expanded} {...rest}>{children}</div>;
 }
 
 export function AccordionSummary(props: any) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Omit MUI-only props from the DOM.
   const { children, expandIcon, ...rest } = props;
   return <div {...rest}>{children}</div>;
 }
@@ -283,6 +288,7 @@ export function Autocomplete(props: {
   onInputChange?: (event: React.ChangeEvent<HTMLInputElement>, value: string, reason: string) => void;
   [key: string]: unknown;
 }) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Omit MUI-only props from the DOM.
   const { options, value, onChange, renderInput, getOptionLabel, inputValue, onInputChange, ...rest } = props;
   return (
     <div {...rest}>
@@ -315,6 +321,7 @@ export function TablePagination(props: {
   [key: string]: unknown;
 }) {
   const {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Omit MUI-only props from the DOM.
     count, page, rowsPerPage, onPageChange, onRowsPerPageChange, rowsPerPageOptions, ...rest
   } = props;
   return (
@@ -339,6 +346,7 @@ export function Collapse(props: {
   [key: string]: unknown;
 }) {
   const {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Omit MUI-only props from the DOM.
     children, in: inProp, unmountOnExit, timeout, ...rest
   } = props;
   if (!inProp) return null;

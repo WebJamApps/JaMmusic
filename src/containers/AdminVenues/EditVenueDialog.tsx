@@ -5,7 +5,7 @@ import {
   Autocomplete, Box, Chip,
 } from '@mui/material';
 import adminVenuesUtils, {
-  VENUE_TYPES, BOOKING_STATUSES, AUDIENCE_ATTENTIONS, FIELD_HELP,
+  VENUE_TYPES, AUDIENCE_ATTENTIONS, FIELD_HELP,
   type Ivenue, type IvenueUpdate,
 } from './admin-venues.utils';
 
