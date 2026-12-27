@@ -5,7 +5,8 @@ const outputDir = process.env.E2E_STACK_OUTPUT_DIR || 'test/test-results-stack';
 const reportDir = process.env.E2E_STACK_REPORT_DIR || 'playwright-report-stack';
 
 export default defineConfig({
-  testDir: './test/e2e-stack',
+  testDir: './test',
+  testMatch: ['e2e-stack/**/*.spec.ts', 'e2e-outreach/outreach-april-send.spec.ts'],
   outputDir,
   timeout: 90_000,
   expect: { timeout: 30_000 },

@@ -180,8 +180,8 @@ export default defineConfig(async ({ mode, command }) => {
   // `vitest/config` is a devDependency — import it lazily so a production
   // build (npm install --omit=dev) never tries to resolve it.
   const testExclude = isTest
-    ? [...(await import('vitest/config')).configDefaults.exclude, 'test/e2e/**', 'test/e2e-stack/**']
-    : ['test/e2e/**', 'test/e2e-stack/**'];
+    ? [...(await import('vitest/config')).configDefaults.exclude, 'test/e2e/**', 'test/e2e-stack/**', 'test/e2e-outreach/**']
+    : ['test/e2e/**', 'test/e2e-stack/**', 'test/e2e-outreach/**'];
   return {
     ...(command === 'build' ? { oxc: { jsx: { development: false } } } : {}),
     plugins: [
