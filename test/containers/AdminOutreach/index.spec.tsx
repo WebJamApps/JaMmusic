@@ -4,7 +4,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { AuthContext, defaultAuth, type Iauth } from 'src/providers/Auth.provider';
 import {
-  AdminOutreach, getReplyTargetWeekendKey, resolveInitialTargetWeekend, toDateOnly,
+  AdminOutreach, getReplyTargetWeekendKey, resolveInitialTargetWeekend, toDateOnly, type Itouch,
 } from 'src/containers/AdminOutreach';
 import adminVenuesUtils from 'src/containers/AdminVenues/admin-venues.utils';
 import outreachUtils, {
@@ -1411,6 +1411,16 @@ describe('AdminOutreach', () => {
     });
 
     it('covers all types of touches in the venue contact timeline', async () => {
+      const touches: Itouch[] = [
+        { type: 'email', date: '2026-07-01', templateType: 'pitch', actor: 'Josh' },
+        { type: 'call', date: '2026-07-02', actor: 'Josh' },
+        { type: 'outcome', date: '2026-07-03', outcome: 'booked', bookedDate: '2026-10-10', actor: 'Josh' },
+        { type: 'outcome', date: '2026-07-04', outcome: 'interested', actor: 'Josh' },
+        { type: 'outcome', date: '2026-07-05', outcome: 'not-interested', actor: 'Josh' },
+        { type: 'outcome', date: '2026-07-06', outcome: 'replied', actor: 'Josh' },
+        { type: 'other', date: '2026-07-07', actor: 'Josh' },
+        { type: 'outcome', date: '2026-07-08', outcome: 'no-response', actor: 'Josh' },
+      ];
       const mockVenuesWithAllTouches = [
         {
           _id: 'v1',
@@ -1418,15 +1428,7 @@ describe('AdminOutreach', () => {
           city: 'Boston',
           usState: 'MA',
           email: 'v1@boston.com',
-          touches: [
-            { type: 'email', date: '2026-07-01', template: 'pitch', actor: 'Josh' },
-            { type: 'call', date: '2026-07-02', actor: 'Josh' },
-            { type: 'outcome', date: '2026-07-03', outcome: 'booked', bookedDate: '2026-10-10', actor: 'Josh' },
-            { type: 'outcome', date: '2026-07-04', outcome: 'interested', actor: 'Josh' },
-            { type: 'outcome', date: '2026-07-05', outcome: 'not-interested', actor: 'Josh' },
-            { type: 'outcome', date: '2026-07-06', outcome: 'replied', actor: 'Josh' },
-            { type: 'other', date: '2026-07-07', actor: 'Josh' },
-          ]
+          touches,
         }
       ];
       outreachUtils.getPendingReplies = vi.fn().mockResolvedValue(mockPendingReplies);
@@ -1446,6 +1448,11 @@ describe('AdminOutreach', () => {
       expect(repliedTouch).toHaveTextContent('Outcome: replied');
       expect(repliedTouch).toHaveStyle({ color: '#06b6d4' });
       expect(screen.getByTestId('touch-dot-replied')).toBeInTheDocument();
+      expect(screen.getByTestId('touch-label-no-response')).toHaveTextContent('Outcome: no-response');
+      expect(screen.getByTestId('touch-label-no-response')).toHaveStyle({ color: '#ef4444' });
+      expect(screen.getByTestId('touch-dot-no-response')).toBeInTheDocument();
+      expect(screen.getByTestId('touch-label-booked')).toHaveTextContent('Outcome: booked');
+      expect(screen.getByTestId('touch-label-booked')).toHaveStyle({ color: '#8b5cf6' });
     });
 
     it('supports clicking Add to Pitch Batch on a Never Pitched venue', async () => {

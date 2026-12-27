@@ -39,7 +39,7 @@ export interface Itouch {
   note?: string;
   templateType?: string;
   targetWeekend?: { start: string; end: string };
-  outcome?: 'interested' | 'not-interested' | 'booked' | 'target-filled' | 'replied';
+  outcome?: 'interested' | 'not-interested' | 'booked' | 'target-filled' | 'replied' | 'no-response';
   bookedDate?: string;
   outreachId?: string;
   actor?: string;
