@@ -31,7 +31,7 @@ test.describe('Book Us booking fields & Google address suggestions', () => {
     let capturedPayload: IinquiryPayload | null = null;
 
     // Stub Google Maps Places script before page load
-    await page.route(/.*maps\.googleapis\.com.*/, async (route) => {
+    await page.route(/maps\.googleapis\.com/, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/javascript',
@@ -168,7 +168,7 @@ test.describe('Book Us booking fields & Google address suggestions', () => {
     let capturedPayload: IinquiryPayload | null = null;
 
     // Abort Google Maps script to trigger fallback
-    await page.route(/.*maps\.googleapis\.com.*/, async (route) => {
+    await page.route(/maps\.googleapis\.com/, async (route) => {
       await route.abort();
     });
 

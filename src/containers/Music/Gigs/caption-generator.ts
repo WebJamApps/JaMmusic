@@ -1,3 +1,4 @@
+import { stripHtmlTags } from 'src/lib/stripHtmlTags';
 import type { Igig } from 'src/providers/Data.provider';
 
 export interface CaptionOptions {
@@ -72,6 +73,25 @@ export function formatStateAbbr(state?: string): string {
   return US_STATE_ABBREVIATIONS[trimmed] || trimmed;
 }
 
+function findVenueAnchor(html: string): { href: string; text: string } | undefined {
+  const openingTags = /<a\s[^<>]*>/gi;
+  const lower = html.toLowerCase();
+  const lineBreaks = /[\r\n\u{2028}\u{2029}]/gu;
+  let nextBreak = lineBreaks.exec(html)?.index ?? Infinity;
+  let nextClose = -1;
+  let tag: RegExpExecArray | null;
+  while ((tag = openingTags.exec(html))) {
+    const href = /\shref=(["'])([^"']*)["']/i.exec(tag[0]);
+    if (!href) continue;
+    const start = openingTags.lastIndex;
+    if (nextClose < start) nextClose = lower.indexOf('</a>', start);
+    if (nextClose < 0) return undefined;
+    while (nextBreak < start) nextBreak = lineBreaks.exec(html)?.index ?? Infinity;
+    if (nextBreak >= nextClose) return { href: href[2], text: html.slice(start, nextClose) };
+  }
+  return undefined;
+}
+
 export function extractVenueInfo(
   gig: Igig,
   venueWebsiteOverride = '',
@@ -87,14 +107,14 @@ export function extractVenueInfo(
   }
 
   if (!venueName && gig.venue) {
-    const anchorMatch = gig.venue.match(/<a\s+(?:[^>]*?\s+)?href=["']([^"']*)["'][^>]*>(.*?)<\/a>/i);
+    const anchorMatch = findVenueAnchor(gig.venue);
     if (anchorMatch) {
       if (!venueWebsite) {
-        venueWebsite = anchorMatch[1];
+        venueWebsite = anchorMatch.href;
       }
-      venueName = anchorMatch[2].replace(/<[^>]*>/g, '').trim();
+      venueName = stripHtmlTags(anchorMatch.text).trim();
     } else {
-      venueName = gig.venue.replace(/<[^>]*>/g, '').trim();
+      venueName = stripHtmlTags(gig.venue).trim();
     }
   }
 
@@ -202,8 +222,7 @@ export function generateStartingCaption(gig: Igig, options?: CaptionOptions): st
 
   const paragraphs = [introParagraph];
 
-  const strippedTickets = (gig.tickets || '')
-    .replace(/<[^>]*>/g, '')
+  const strippedTickets = stripHtmlTags(gig.tickets || '')
     .replace(/&nbsp;/gi, ' ')
     .trim();
   if (strippedTickets) {
@@ -234,7 +253,6 @@ export function generateStartingCaption(gig: Igig, options?: CaptionOptions): st
 const ANCHOR_RE = /<a\b[^>]*href="([^"]*)"[^>]*>[\s\S]*?<\/a>/gi;
 const BR_RE = /<br\s*\/?>/gi;
 const BLOCK_CLOSE_RE = /<\/(p|div|li|h[1-6]|blockquote)>/gi;
-const REMAINING_TAG_RE = /<[^>]*>/g;
 
 let cachedTextarea: HTMLTextAreaElement | null = null;
 
@@ -297,7 +315,7 @@ export function decodeHtmlEntities(text: string): string {
 export function htmlCaptionToText(html: string): string {
   const withLinks = (html || '').replace(ANCHOR_RE, (_m, href: string) => href);
   const withBreaks = withLinks.replace(BR_RE, '\n').replace(BLOCK_CLOSE_RE, '\n\n');
-  const stripped = withBreaks.replace(REMAINING_TAG_RE, '');
+  const stripped = stripHtmlTags(withBreaks);
   const decoded = decodeHtmlEntities(stripped);
   return decoded
     .split('\n')

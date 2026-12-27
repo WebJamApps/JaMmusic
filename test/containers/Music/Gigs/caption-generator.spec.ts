@@ -61,6 +61,12 @@ describe('caption-generator', () => {
       expect(info.venueWebsite).toBe('https://brewery.example.com');
     });
 
+    it('extracts nested anchor content and ignores an earlier incomplete anchor', () => {
+      const gig: Igig = { venue: '<a href="https://old">old\n<a class="venue" href="https://new"><b>New</b></a>',
+        tickets: '', datetime: null };
+      expect(extractVenueInfo(gig)).toEqual({ venueName: 'New', venueWebsite: 'https://new' });
+    });
+
     it('strips plain HTML formatting tags from venue text without href', () => {
       const gig: Igig = {
         venue: '<p><strong>The Downtown Lounge</strong></p>',

@@ -75,6 +75,7 @@ describe('setlist.utils', () => {
     });
 
     it('handles text duration formats', () => {
+      expect(parseDuration('prefix 2 h, 03 m, 04 s')).toBe(7384);
       expect(parseDuration('1h 20m 30s')).toBe(4830);
       expect(parseDuration('3m 45s')).toBe(225);
       expect(parseDuration('45s')).toBe(45);

@@ -3,6 +3,19 @@ import type { Isong } from 'src/providers/Data.provider';
 import { customFetch } from 'src/lib/fetch.utils';
 import commonUtils from 'src/lib/utils';
 
+function findDurationUnit(text: string, unit: string): number | undefined {
+  let index = 0;
+  while (index < text.length) {
+    if (text[index] < '0' || text[index] > '9') { index++; continue; }
+    const start = index;
+    while (index < text.length && text[index] >= '0' && text[index] <= '9') index++;
+    const end = index;
+    while (index < text.length && /\s/.test(text[index])) index++;
+    if (text[index]?.toLowerCase() === unit) return parseInt(text.slice(start, end), 10);
+  }
+  return undefined;
+}
+
 export interface ISetlistItem {
   _id?: string;
   order: number;
@@ -83,19 +96,19 @@ export function parseDuration(duration: string | number | undefined | null): num
   // Text format: e.g. "1h 20m 30s", "3m 45s", "4m", "30s"
   let total = 0;
   let matched = false;
-  const hoursMatch = str.match(/(\d+)\s*h/i);
-  if (hoursMatch) {
-    total += parseInt(hoursMatch[1], 10) * 3600;
+  const hoursMatch = findDurationUnit(str, 'h');
+  if (hoursMatch !== undefined) {
+    total += hoursMatch * 3600;
     matched = true;
   }
-  const minsMatch = str.match(/(\d+)\s*m/i);
-  if (minsMatch) {
-    total += parseInt(minsMatch[1], 10) * 60;
+  const minsMatch = findDurationUnit(str, 'm');
+  if (minsMatch !== undefined) {
+    total += minsMatch * 60;
     matched = true;
   }
-  const secsMatch = str.match(/(\d+)\s*s/i);
-  if (secsMatch) {
-    total += parseInt(secsMatch[1], 10);
+  const secsMatch = findDurationUnit(str, 's');
+  if (secsMatch !== undefined) {
+    total += secsMatch;
     matched = true;
   }
 
