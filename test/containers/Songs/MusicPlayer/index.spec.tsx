@@ -7,14 +7,14 @@ import {
   // ShareButton,
   // CategoryButtons,
   // TextUnderPlayer,
-  // MyButtons,
+  MyButtons,
   makeHandleEnded,
   buildSource,
   normalizeUrl,
   isSoundCloud,
   buildSoundCloudEmbed,
 } from 'src/containers/Songs/MusicPlayer';
-import { render } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import TSongs from 'test/testSongs';
 import { BrowserRouter } from 'react-router';
@@ -43,6 +43,26 @@ describe('MusicPlayer index', () => {
       </BrowserRouter>,
     );
     expect(container.firstChild).toHaveClass('container-fluid');
+  });
+  it('opens more songs in a new tab without an opener', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    try {
+      render(
+        <MyButtons
+          playing={false}
+          setPlaying={vi.fn()}
+          index={0}
+          songsState={[]}
+          setIndex={vi.fn()}
+          isSingle
+          playerRef={{ current: null }}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'More Songs' }));
+      expect(open).toHaveBeenCalledWith('https://web-jam.com/music/songs', '_blank', 'noopener');
+    } finally {
+      open.mockRestore();
+    }
   });
   it('makeHandleEnded and runs it', () => {
     utils.next = vi.fn();

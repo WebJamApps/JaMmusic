@@ -1,4 +1,3 @@
-import { vi } from 'vitest';
 import { Tipjar } from 'src/containers/Tipjar';
 import { render, queryByAttribute } from '@testing-library/react';
 import '@testing-library/jest-dom';
