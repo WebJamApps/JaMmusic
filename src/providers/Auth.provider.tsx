@@ -22,7 +22,7 @@ export const defaultAuth: Iauth = {
   user: { userType: '', email: '' },
 };
 
-export const defaultSetAuth = (arg0: Iauth) => { console.log(arg0); };
+export const defaultSetAuth = (_auth: Iauth) => {};
 
 export const AuthContext = createContext({
   auth: defaultAuth,
@@ -35,7 +35,7 @@ export const configAuth = (authString: string, setAuthString: (arg0: string) => 
     auth = JSON.parse(authString);
     const setter: (arg0: string) => void = setAuthString as (arg0: string) => void;
     setAuth = (arg0: Iauth) => { setter(JSON.stringify(arg0)); };
-  } catch (err) { console.log((err as Error).message); }
+  } catch (err) { console.error((err as Error).message); }
   return { auth, setAuth };
 };
 
@@ -63,7 +63,7 @@ export const setUserAuth = async (
         error: '', isAuthenticated: true, token, user: body,
       });
     }
-  } catch (err) { // if there is an error, reset auth to initial state
+  } catch { // if there is an error, reset auth to initial state
     if (type === 'setAuthString') { setAuthType(JSON.stringify(defaultAuth)); } else {
       setAuthType(defaultAuth);
     }
@@ -92,7 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
           const sub = getTokenSub(token);
           if (!sub) throw new Error('token has no subject');
           await setUserAuth(token, sub, setAuthString as (arg0: string | Iauth) => void, 'setAuthString');
-        } catch (err) { (setAuthString as React.Dispatch<React.SetStateAction<string>>)(JSON.stringify(defaultAuth)); }
+        } catch { (setAuthString as React.Dispatch<React.SetStateAction<string>>)(JSON.stringify(defaultAuth)); }
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps

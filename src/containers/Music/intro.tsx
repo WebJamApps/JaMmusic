@@ -11,11 +11,11 @@ export function ClickToListen(props: IclickToListenProps) {
   } = props;
   const navigate = useNavigate();
   const handleClick = () => {
-    if (appName === 'joshandmariamusic.com') window.open('https://web-jam.com/music/songs');
+    if (appName === 'joshandmariamusic.com') window.open('https://web-jam.com/music/songs', '_blank', 'noopener');
     else navigate('/music/songs');
   };
   const handleTipClick = () => {
-    if (appName === 'joshandmariamusic.com') window.open('https://web-jam.com/music/tipjar');
+    if (appName === 'joshandmariamusic.com') window.open('https://web-jam.com/music/tipjar', '_blank', 'noopener');
     else navigate('/music/tipjar');
   };
   return (

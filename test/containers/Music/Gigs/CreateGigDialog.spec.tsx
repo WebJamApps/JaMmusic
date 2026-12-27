@@ -164,7 +164,7 @@ describe('CreateGigDialog', () => {
 
   it('handles no venue path (one-off)', async () => {
     vi.spyOn(adminVenuesUtils, 'listVenues').mockResolvedValue([]);
-    const createGigSpy = vi.spyOn(utils, 'createGig').mockResolvedValue('success');
+    vi.spyOn(utils, 'createGig').mockResolvedValue('success');
     const setShowDialog = vi.fn();
 
     render(

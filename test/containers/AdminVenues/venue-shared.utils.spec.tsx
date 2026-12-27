@@ -114,6 +114,10 @@ describe('venue-shared.utils', () => {
     });
   });
 
+  it('joins status sentences after removing trailing periods', () => {
+    expect(joinStatusSentences(['First...', 'Second. sentence..', 'Last.'])).toBe('First. Second. sentence. Last.');
+  });
+
   describe('normalizeFacebookPageId', () => {
     it('keeps a direct numeric Page ID up to 20 digits', () => {
       expect(normalizeFacebookPageId('378590115336095')).toEqual({

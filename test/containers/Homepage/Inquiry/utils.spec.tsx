@@ -212,6 +212,17 @@ describe('Inquiry utils', () => {
     const result = utils.continueValidating(formData);
     expect(result).toBe(true);
   });
+  it.each([
+    ['x@y.co.uk', false], ['a.b@c.com', false],
+    ['a@b c.com', true], ['a.b@web jam', true],
+    ['a.b@localhost', true], ['a.b@c', true],
+    ['a.b@web@jam.com', true], ['a@b,com.', true],
+    [`a.b@${'a'.repeat(5000)}!!`, true],
+  ])('validates email %s', (emailaddress, invalid) => {
+    const formData = { firstname: 'A', lastname: 'B', emailaddress, uSAstate: 'VA',
+      country: 'United States', phonenumber: '', zipcode: '12345', comments: 'Hello' };
+    expect(utils.validateForm(formData)).toBe(invalid);
+  });
   it('validateForm with "."', () => {
     const formData = {
       firstname: '',

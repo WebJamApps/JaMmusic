@@ -25,7 +25,7 @@ describe('/music', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /listen/i }));
     // eslint-disable-next-line security/detect-non-literal-fs-filename
-    expect(window.open).toHaveBeenCalled();
+    expect(window.open).toHaveBeenCalledWith('https://web-jam.com/music/songs', '_blank', 'noopener');
   });
   it('renders ClickToListen and handles click when web-jam.com', () => {
     window.open = vi.fn();

@@ -9,10 +9,10 @@ import {
   Dialog, DialogTitle, DialogContent, DialogActions, Alert, IconButton,
 } from '@mui/material';
 import {
-  Check, Undo, Warning, Info, ThumbUp, ThumbDown, Search,
-  Event, Close, CheckCircle, Block, DateRange, ArrowForward,
-  Star, History, Mail, Phone, LocationOn, LocalActivity,
-  PlaylistAdd, AssignmentTurnedIn, ExitToApp, Description, OpenInNew,
+  Check, Undo, Warning, Info, ThumbUp, Search,
+  Event, Close, CheckCircle, Block, DateRange,
+  History, Mail, Phone, LocalActivity,
+  PlaylistAdd, AssignmentTurnedIn, Description, OpenInNew,
 } from '@mui/icons-material';
 import { LocalizationProvider, DatePicker } from '@mui/x-date-pickers';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
@@ -39,7 +39,7 @@ export interface Itouch {
   note?: string;
   templateType?: string;
   targetWeekend?: { start: string; end: string };
-  outcome?: 'interested' | 'not-interested' | 'booked' | 'target-filled' | 'replied';
+  outcome?: 'interested' | 'not-interested' | 'booked' | 'target-filled' | 'replied' | 'no-response';
   bookedDate?: string;
   outreachId?: string;
   actor?: string;
@@ -113,7 +113,6 @@ export function AdminOutreach() {
 
   // UI expand and detail states
   const [expandedVenueId, setExpandedVenueId] = useState<string | null>(null);
-  const [recordNote, setRecordNote] = useState<Record<string, string>>({});
   const [confirmDncId, setConfirmDncId] = useState<{ recordId: string; venueId: string } | null>(null);
   const [bookingDateId, setBookingDateId] = useState<{ recordId: string; venueId: string } | null>(null);
   const [gigDateStr, setGigDateStr] = useState<string>('');
@@ -345,7 +344,6 @@ export function AdminOutreach() {
         bookedDate: bookedDate || undefined,
         targetWeekend: targetWeekend || undefined,
       });
-      setRecordNote((prev) => ({ ...prev, [recordId]: '' }));
       await loadAllData();
     } catch (e) {
       setError((e as { message?: string }).message || 'Failed to record outreach outcome');

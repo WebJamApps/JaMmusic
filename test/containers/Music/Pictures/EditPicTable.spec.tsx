@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, fireEvent } from '@testing-library/react';
 import { EditPicTable, columns } from 'src/containers/Music/Pictures/EditPicTable';
 
 describe('EditPicTable and handles onRowClick', () => {

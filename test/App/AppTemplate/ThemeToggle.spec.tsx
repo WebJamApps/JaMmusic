@@ -41,22 +41,25 @@ describe('ThemeToggle', () => {
     fireEvent.click(sw);
     expect(toggleTheme).toHaveBeenCalled();
   });
-  it('toggles when Enter is pressed', () => {
+  it.each([
+    { key: 'Enter', code: 'Enter', charCode: 13 },
+    { key: ' ', code: 'Space', charCode: 32 },
+  ])('toggles exactly once for a complete $code activation', ({ key, code, charCode }) => {
     const { container, toggleTheme } = renderWithTheme('light');
     const sw = container.querySelector('.theme-switch') as HTMLElement;
-    fireEvent.keyPress(sw, { key: 'Enter', code: 'Enter', charCode: 13 });
-    expect(toggleTheme).toHaveBeenCalled();
-  });
-  it('toggles when Space is pressed', () => {
-    const { container, toggleTheme } = renderWithTheme('dark');
-    const sw = container.querySelector('.theme-switch') as HTMLElement;
-    fireEvent.keyPress(sw, { key: ' ', code: 'Space', charCode: 32 });
-    expect(toggleTheme).toHaveBeenCalled();
+    fireEvent.keyDown(sw, { key, code });
+    fireEvent.keyPress(sw, { key, code, charCode });
+    if (key === 'Enter') fireEvent.click(sw);
+    fireEvent.keyUp(sw, { key, code });
+    if (key === ' ') fireEvent.click(sw);
+    expect(toggleTheme).toHaveBeenCalledTimes(1);
   });
   it('does not toggle for unrelated keys', () => {
     const { container, toggleTheme } = renderWithTheme('light');
     const sw = container.querySelector('.theme-switch') as HTMLElement;
+    fireEvent.keyDown(sw, { key: 'a', code: 'KeyA' });
     fireEvent.keyPress(sw, { key: 'a', code: 'KeyA', charCode: 97 });
+    fireEvent.keyUp(sw, { key: 'a', code: 'KeyA' });
     expect(toggleTheme).not.toHaveBeenCalled();
   });
 });

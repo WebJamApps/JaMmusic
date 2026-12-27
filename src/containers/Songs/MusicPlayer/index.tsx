@@ -199,7 +199,7 @@ export function MyButtons(props: ImyButtonsProps): React.JSX.Element {
             size="small"
             variant="outlined"
             id="home"
-            onClick={() => window.open('https://web-jam.com/music/songs', '_blank')}
+            onClick={() => window.open('https://web-jam.com/music/songs', '_blank', 'noopener')}
           >
             More Songs
           </Button>
@@ -379,8 +379,7 @@ export function MusicPlayer({ songs, filterBy, editDialogState }: ImusicPlayerPr
   const [editSong, setEditSong] = useState({ ...defaultSong, _id: '' } as Isong);
   // Shared Plyr ref so the under-player buttons drive the (chrome-less) player.
   const playerRef = useRef<APITypes>(null);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   useEffect(() => {
     utils.initSongs(songs, category, searchParams, { setSongsState, setIndex, setIsSingle });
   }, [category, searchParams, songs]);

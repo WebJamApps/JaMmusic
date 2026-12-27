@@ -14,7 +14,7 @@ export const getSongs = async (setSongs: (arg0: Isong[]) => void): Promise<Isong
       });
       setSongs(data);
       return data;
-    } catch (e) { console.log((e as Error).message); return [] as Isong[]; }
+    } catch (e) { console.error((e as Error).message); return [] as Isong[]; }
   } return [] as Isong[];
 };
 export default { getSongs };

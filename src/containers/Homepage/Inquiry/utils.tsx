@@ -70,7 +70,7 @@ async function createEmailApi(
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
     setHasSubmitted(true);
   } catch (e) {
-    console.log((e as Error).message);
+    console.error((e as Error).message);
     setSubmitError(true);
   }
 }
@@ -155,10 +155,14 @@ function validateForm(formData: IinquiryFormData, showBookingFields?: boolean): 
   const {
     emailaddress,
   } = formData;
-  // eslint-disable-next-line no-useless-escape, prefer-regex-literals
-  const regEx = RegExp('^[a-zA-Z0-9.!#$%&’*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$');
-  if (regEx.test(emailaddress) && emailaddress.includes('.')) {
-    return continueValidating(formData, showBookingFields);
+  const parts = (emailaddress || '').split('@');
+  const localPart = /^[a-zA-Z0-9.!#$%&’*+/=?^_`{|}~-]+$/;
+  const domainLabel = /^[a-zA-Z0-9-]+$/;
+  if (parts.length === 2 && !/\s/.test(emailaddress) && localPart.test(parts[0])) {
+    const labels = parts[1].split('.');
+    if (labels.length >= 2 && labels.every((label) => domainLabel.test(label))) {
+      return continueValidating(formData, showBookingFields);
+    }
   }
   return true;
 }

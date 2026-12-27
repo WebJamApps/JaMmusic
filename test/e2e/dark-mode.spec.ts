@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+import { LOCAL_SITES } from '../../playwright.config';
+import { installMockBackend } from './browser/fixtures';
 
 const ADMIN_AUTH = {
   isAuthenticated: true,
@@ -14,6 +16,8 @@ const ADMIN_AUTH = {
 // on <html>), NOT via prefers-color-scheme — so seed localStorage before the
 // app boots to exercise the real dark mode.
 test.beforeEach(async ({ context, page }) => {
+  // Block third-party traffic for every navigation in this suite.
+  await installMockBackend(page);
   await context.addInitScript(() => {
     try { localStorage.setItem('theme', 'dark'); } catch { /* ignore */ }
   });
@@ -196,3 +200,39 @@ test('gigs table has no horizontal overflow on desktop at 960px and 1024px', asy
     await checkTableOverflow(page, 'admin', width);
   }
 });
+
+for (const site of Object.values(LOCAL_SITES)) {
+  test(`theme switch activates once per keyboard press on ${site.id}`, async ({ page }) => {
+    test.skip(process.env.CIRCLE_JOB === 'build' && site.id === 'music', 'Music preview is not started in the build job');
+    const recorder = await installMockBackend(page);
+    await page.goto(site.origin, { waitUntil: 'domcontentloaded' });
+    await page.locator('#mobilemenutoggle').click();
+    const drawer = page.locator('.home-sidebar');
+    const toggle = page.getByRole('switch');
+    await expect(drawer).toHaveClass(/\bopen\b/);
+    for (let i = 0; i < 80 && !(await toggle.evaluate((el) => el === document.activeElement)); i++) {
+      await page.keyboard.press('Tab');
+    }
+    await expect(toggle).toBeFocused();
+    expect(await toggle.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
+
+    const checkTheme = async (theme: 'light' | 'dark') => {
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await expect.poll(() => page.evaluate(() => localStorage.getItem('theme'))).toBe(theme);
+      await expect(toggle).toHaveAttribute('aria-checked', String(theme === 'dark'));
+      await expect(toggle).toHaveAccessibleName(`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`);
+      await expect(drawer).toHaveClass(/\bopen\b/);
+    };
+    await checkTheme('dark');
+    await page.keyboard.press('Enter');
+    await checkTheme('light');
+    await page.keyboard.press('Space');
+    await checkTheme('dark');
+    await page.keyboard.press('a');
+    await checkTheme('dark');
+    await toggle.click();
+    await checkTheme('light');
+    expect(recorder.unexpectedRequests).toEqual([]);
+    expect(recorder.attemptedWrites).toEqual([]);
+  });
+}

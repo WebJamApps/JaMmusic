@@ -154,7 +154,8 @@ function replaceProcessEnv(env: Record<string, string>): Plugin {
       let out = code;
       for (const key of APP_ENV_KEYS) {
         // Contract: an empty BackendUrl means same-origin, and that is the production value.
-        const val = env[key] ?? process.env[key] ?? '';
+        // Prefer process.env over .env files so dual-site builds cannot be overridden locally.
+        const val = process.env[key] !== undefined ? process.env[key] : (env[key] ?? '');
         const re = new RegExp(`process\\.env\\.${key}\\b`, 'g');
         out = out.replace(re, JSON.stringify(val));
       }
@@ -179,8 +180,8 @@ export default defineConfig(async ({ mode, command }) => {
   // `vitest/config` is a devDependency — import it lazily so a production
   // build (npm install --omit=dev) never tries to resolve it.
   const testExclude = isTest
-    ? [...(await import('vitest/config')).configDefaults.exclude, 'test/e2e/**', 'test/e2e-stack/**']
-    : ['test/e2e/**', 'test/e2e-stack/**'];
+    ? [...(await import('vitest/config')).configDefaults.exclude, 'test/e2e/**', 'test/e2e-stack/**', 'test/e2e-outreach/**']
+    : ['test/e2e/**', 'test/e2e-stack/**', 'test/e2e-outreach/**'];
   return {
     ...(command === 'build' ? { oxc: { jsx: { development: false } } } : {}),
     plugins: [

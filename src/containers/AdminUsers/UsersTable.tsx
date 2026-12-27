@@ -62,7 +62,7 @@ export function UsersTable({
     try {
       const newToken = await adminUtils.mintToken(token, userId);
       onShowToken(newToken);
-    } catch (_e) {
+    } catch {
       // surface as alert; keep simple for v1
       // eslint-disable-next-line no-alert
       alert('Failed to mint token');
@@ -78,7 +78,7 @@ export function UsersTable({
     try {
       await adminUtils.deleteUser(token, userId);
       onChange();
-    } catch (_e) {
+    } catch {
       // eslint-disable-next-line no-alert
       alert('Failed to delete user');
     } finally {

@@ -8,7 +8,7 @@ import type { Igig } from 'src/providers/Data.provider';
 import { defaultGig } from 'src/providers/fetchGigs';
 import { Editor } from '@tinymce/tinymce-react';
 import type { Iauth } from 'src/providers/Auth.provider';
-import { useContext, useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import adminVenuesUtils, { type Ivenue } from 'src/containers/AdminVenues/admin-venues.utils';
 import { joinStatusSentences } from 'src/containers/AdminVenues/venue-shared.utils';
 import utils from './gigs.utils';
@@ -91,7 +91,7 @@ export function EditGigDialog(props: IeditGigDialogProps) {
     setSaveError('');
     let venueMessage = venueForm.outcomeMessage;
     try {
-      let finalVenueId = editGig.venueId;
+      let finalVenueId: string | undefined;
       if (path === 'existing') {
         if (!selectedVenue) return;
         finalVenueId = selectedVenue._id;

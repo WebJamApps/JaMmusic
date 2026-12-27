@@ -182,7 +182,6 @@ describe('VenuesTable', () => {
     ]);
 
     const row = screen.getByTestId('venue-row-v1');
-    const cells = Array.from(row.querySelectorAll('tbody td, td'));
     // Filter only cells from the tbody row
     const tbodyCells = Array.from(row.children);
     expect(tbodyCells).toHaveLength(headers.length);

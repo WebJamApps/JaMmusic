@@ -244,7 +244,6 @@ describe('SetlistBuilderDialog', () => {
     // Initial items: #1 First Song, #2 Acoustic Sunrise
     const moveDownBtn1 = screen.getByTestId('move-down-btn-1');
     const moveUpBtn1 = screen.getByTestId('move-up-btn-1');
-    const moveUpBtn2 = screen.getByTestId('move-up-btn-2');
 
     // First item cannot move up
     expect(moveUpBtn1).toBeDisabled();

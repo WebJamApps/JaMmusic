@@ -1,3 +1,4 @@
+import { stripHtmlTags } from 'src/lib/stripHtmlTags';
 import type { GridColDef, GridRenderCellParams, GridRowParams } from '@mui/x-data-grid';
 import HtmlReactParser from 'html-react-parser';
 import scc from 'socketcluster-client';
@@ -440,8 +441,7 @@ export const normalizeUrl = (url: string): string => {
 
 export const normalizeTextForComparison = (text?: string): string => {
   if (!text) return '';
-  return text
-    .replace(/<[^>]*>/g, '')
+  return stripHtmlTags(text)
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"')

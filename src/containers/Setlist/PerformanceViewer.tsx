@@ -10,7 +10,6 @@ import {
   AccessTime as TimeIcon,
   MusicNote as MusicNoteIcon,
   QueueMusic as QueueMusicIcon,
-  OpenInNew as OpenInNewIcon,
   PlayArrow as PlayArrowIcon,
   Description as DescriptionIcon,
 } from '@mui/icons-material';
