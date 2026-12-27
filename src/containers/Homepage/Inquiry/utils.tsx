@@ -160,7 +160,7 @@ function validateForm(formData: IinquiryFormData, showBookingFields?: boolean): 
   const domainLabel = /^[a-zA-Z0-9-]+$/;
   if (parts.length === 2 && !/\s/.test(emailaddress) && localPart.test(parts[0])) {
     const labels = parts[1].split('.');
-    if (emailaddress.includes('.') && labels.every((label) => domainLabel.test(label))) {
+    if (labels.length >= 2 && labels.every((label) => domainLabel.test(label))) {
       return continueValidating(formData, showBookingFields);
     }
   }

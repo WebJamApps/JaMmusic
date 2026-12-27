@@ -73,18 +73,40 @@ export function formatStateAbbr(state?: string): string {
   return US_STATE_ABBREVIATIONS[trimmed] || trimmed;
 }
 
+// Skip quoted attribute values, but let a new tag restart an incomplete opening tag.
+function findTagBoundary(html: string, start: number): number {
+  let position = start;
+  while (position < html.length) {
+    const char = html[position];
+    if (char === '<' || char === '>') return position;
+    if (char === '"' || char === "'") {
+      const end = html.indexOf(char, position + 1);
+      if (end === -1) return html.length;
+      position = end;
+    }
+    position++;
+  }
+  return html.length;
+}
+
 function findVenueAnchor(html: string): { href: string; text: string } | undefined {
-  const openingTags = /<a\s[^<>]*>/gi;
-  const lower = html.toLowerCase();
+  const openingTags = /<a\s/gi;
+  const closingTags = /<\/a>/gi;
   const lineBreaks = /[\r\n\u{2028}\u{2029}]/gu;
   let nextBreak = lineBreaks.exec(html)?.index ?? Infinity;
   let nextClose = -1;
   let tag: RegExpExecArray | null;
   while ((tag = openingTags.exec(html))) {
-    const href = /\shref=(["'])([^"']*)["']/i.exec(tag[0]);
+    const end = findTagBoundary(html, openingTags.lastIndex);
+    openingTags.lastIndex = end;
+    if (html[end] !== '>') continue;
+    const href = /\shref=(["'])([^"']*)["']/i.exec(html.slice(tag.index, end));
     if (!href) continue;
-    const start = openingTags.lastIndex;
-    if (nextClose < start) nextClose = lower.indexOf('</a>', start);
+    const start = end + 1;
+    if (nextClose < start) {
+      closingTags.lastIndex = start;
+      nextClose = closingTags.exec(html)?.index ?? -1;
+    }
     if (nextClose < 0) return undefined;
     while (nextBreak < start) nextBreak = lineBreaks.exec(html)?.index ?? Infinity;
     if (nextBreak >= nextClose) return { href: href[2], text: html.slice(start, nextClose) };

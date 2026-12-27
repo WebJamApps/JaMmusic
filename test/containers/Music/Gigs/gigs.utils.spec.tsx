@@ -506,6 +506,11 @@ describe('gigs.utils', () => {
     });
   });
 
+  it('normalizes nested venue markup, entities, whitespace and case for comparison', () => {
+    const venue = '<p>  <b>Rock</b>&nbsp;&amp;   Roll&#39;s &quot;Stage&quot;</p>';
+    expect(utils.normalizeTextForComparison(venue)).toBe('rock & roll\'s "stage"');
+  });
+
   describe('isFreeTextRenderable', () => {
     it('returns false when free-text venue merely restates linked venue name', () => {
       const freeText = '<a href="http://old.com">Pete Dye River Course</a>';
