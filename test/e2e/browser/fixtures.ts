@@ -2,7 +2,6 @@ import { expect, type Page, type Route, type WebSocketRoute } from '@playwright/
 import {
   BACKEND_ORIGIN,
   FIXTURE_GIGS,
-  FIXTURE_GRAPHQL_RESPONSE,
   FIXTURE_SONGS,
   FIXTURE_USER,
   FIXTURE_VENUES,
@@ -21,7 +20,6 @@ export interface MockBackendOptions {
   gigs?: Record<string, unknown>[];
   songs?: Record<string, unknown>[];
   venues?: Record<string, unknown>[];
-  allowWrites?: boolean;
 }
 
 export interface MockBackendRecorder {
@@ -100,7 +98,7 @@ function resolveBackendRoute(
   if (pathname === '/tour' || pathname.startsWith('/tour/')) return { status: 200, body: gigs };
   if (pathname === '/venue' || pathname.startsWith('/venue/')) return { status: 200, body: venues };
   if (pathname === '/picture' || pathname.startsWith('/picture/')) return { status: 200, body: [] };
-  if (pathname === '/graphql') return { status: 200, body: FIXTURE_GRAPHQL_RESPONSE };
+  if (pathname === '/graphql') return { status: 200, body: { data: { tours: gigs, songs, venues } } };
   return null;
 }
 
@@ -139,7 +137,7 @@ export async function installMockBackend(
         return;
       }
       if (url.pathname === '/graphql' && method === 'POST') {
-        await route.fulfill({ status: 200, headers: CORS_HEADERS, json: FIXTURE_GRAPHQL_RESPONSE });
+        await route.fulfill({ status: 200, headers: CORS_HEADERS, json: { data: { tours: gigs, songs, venues } } });
         return;
       }
       let postBody: unknown;
@@ -176,13 +174,10 @@ export async function assertSiteIdentity(
 ): Promise<void> {
   await page.goto(`${site.origin}/`, { waitUntil: 'domcontentloaded' });
   await expect(page.locator(site.expectedRootSelector).first()).toBeVisible({ timeout });
-  if (site.id === 'web-jam') {
-    await expect(page.locator(site.unexpectedRootSelector)).toHaveCount(0, { timeout });
-    await expect(page.getByRole('link', { name: 'Music', exact: true }).first()).toBeAttached({ timeout });
-  } else {
-    await expect(page.locator('.gigsDiv').first()).toBeVisible({ timeout });
-    await expect(page.getByRole('link', { name: 'Songs', exact: true }).first()).toBeAttached({ timeout });
-  }
+  await expect(page.locator(site.unexpectedRootSelector)).toHaveCount(0, { timeout });
+  const navLink = page.getByRole('link', { name: site.expectedNavName, exact: true }).first();
+  await expect(navLink).toBeAttached({ timeout });
+  await expect(navLink).toHaveAttribute('href', site.expectedNavHref, { timeout });
 }
 
 export async function seedAdminAuth(page: Page): Promise<void> {

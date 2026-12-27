@@ -33,7 +33,7 @@ export const SITES: Record<'webJam' | 'music', LocalSiteSpec> = {
     expectedNavName: 'Songs',
     expectedNavHref: 'https://web-jam.com/music/songs',
     expectedRootSelector: '.gigsDiv',
-    unexpectedRootSelector: 'form#inquiryForm',
+    unexpectedRootSelector: 'form#new-contact',
   },
 };
 
